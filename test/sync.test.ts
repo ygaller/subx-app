@@ -105,6 +105,14 @@ describe('syncPlan', () => {
     expect(await live()).toEqual(['a', 'b']);
   });
 
+  it('keeps workout dates when the time zone changes', async () => {
+    await sync();
+    await env.DB.prepare("UPDATE settings SET time_zone = 'America/New_York'").run();
+    await sync(1);
+    expect(await rows('SELECT date FROM workouts ORDER BY date')).toEqual([{ date: '2026-12-21' }, { date: '2026-12-24' }]);
+    expect(await changes()).toEqual([]);
+  });
+
   it('restores a removed workout with its tick', async () => {
     await sync();
     await env.DB.prepare("INSERT INTO user_state (key, done, moved_to) VALUES ('b', 1, NULL)").run();

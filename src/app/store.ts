@@ -153,10 +153,12 @@ export async function markSeen(key: string, at: number) {
   await loadPlan();
 }
 
-export async function saveWeekStart(weekStart: number) {
-  const res = await api('PUT', 'settings', { weekStart });
+export async function saveSettings(change: { weekStart: number } | { timeZone: string }, done: string) {
+  const res = await api('PUT', 'settings', change);
   if (!res) return notify('You’re offline. Try again when you’re connected.');
+  if (!res.ok) return notify('That couldn’t be saved. Try again.');
   await loadPlan();
+  notify(done);
 }
 
 /** Returns what went wrong, or an empty string. */

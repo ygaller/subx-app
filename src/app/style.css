@@ -105,6 +105,7 @@ dialog h2{font-size:1.25rem}
 .field>div:first-child{flex:1 1 14rem}
 .field p{color:var(--quiet);font-size:.9375rem}
 .field label,.field strong{font-weight:500}
+.field select{max-width:100%}
 .field select,.field input[type=time]{min-height:44px;border:1px solid var(--edge);border-radius:8px;background:var(--surface);padding:0 .5rem}
 .field input[type=checkbox]{width:28px;height:28px;accent-color:var(--action)}
 .notice{position:fixed;left:50%;bottom:6.5rem;transform:translateX(-50%);background:var(--ink);color:var(--ground);padding:.625rem 1rem;border-radius:8px;width:max-content;max-width:90vw}

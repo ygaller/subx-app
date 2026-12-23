@@ -44,7 +44,7 @@ export async function syncPlan(
     const to = addDays(from, 7 * 7);
     // Ask for a day more on each side, then filter by local date, so time zones can't cut off an edge.
     const body = await getWorkouts(fetcher, token, new Date(`${addDays(from, -1)}T00:00:00Z`), new Date(`${addDays(to, 1)}T00:00:00Z`));
-    const fetched = normalizeWorkouts(body, settings.time_zone).filter((w) => w.date >= from && w.date < to);
+    const fetched = normalizeWorkouts(body).filter((w) => w.date >= from && w.date < to);
     await save(DB, fetched, { from, to, now, weekStartDay: settings.week_start, state });
     return 'synced';
   } catch (e) {

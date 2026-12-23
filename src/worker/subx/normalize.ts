@@ -1,4 +1,4 @@
-import { localDate } from '../../shared/dates.ts';
+import { workoutDate } from '../../shared/dates.ts';
 import type { Duration, Repeat, Step, Target, Workout } from '../../shared/plan.ts';
 import { SubxError } from './client.ts';
 
@@ -53,17 +53,16 @@ function stepOrRepeat(s: unknown): Step | Repeat {
   return { kind: 'repeat', times: num(s.repeatValue) ?? 1, steps: s.steps.map(step) };
 }
 
-export function normalizeWorkouts(body: unknown, timeZone: string): Workout[] {
+export function normalizeWorkouts(body: unknown): Workout[] {
   if (!isRaw(body) || body.success !== true || !Array.isArray(body.value)) throw malformed('response');
   return body.value.map((record: unknown) => {
     if (!isRaw(record) || typeof record._id !== 'string' || typeof record.dateObject !== 'string') throw malformed('record');
-    const instant = new Date(record.dateObject);
-    if (Number.isNaN(instant.getTime())) throw malformed('date');
+    if (Number.isNaN(Date.parse(record.dateObject))) throw malformed('date');
     const w = record.workout;
     if (!isRaw(w) || !Array.isArray(w.steps)) throw malformed('workout');
     return {
       id: record._id,
-      date: localDate(instant, timeZone),
+      date: workoutDate(record.dateObject),
       name: text(w.workoutName),
       notes: text(w.workoutNotes),
       steps: w.steps.map(stepOrRepeat),

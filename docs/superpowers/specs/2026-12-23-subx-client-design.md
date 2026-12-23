@@ -37,7 +37,7 @@ Your coach publishes your weekly running plan on sub-x. Its site is dated, hard 
 
 - **Read endpoint:** use `getWorkouts` with a date range. It returns the same records and `_id`s as the weekly endpoint, already includes `runnerPace`, and carries no profile data. The weekly endpoint also returns name, email, phone number and more, so sync must not use it.
 - **Envelope:** `{ message, status, success, severity, hasValue, value }`; the data is in `value`.
-- **Dates:** `dateObject` is midnight in the athlete's time zone, written in UTC. In Israel in winter, a Monday workout is stored as Sunday 22:00Z. Convert with the configured time zone; never cut the date from the string.
+- **Dates:** `dateObject` is midnight in the athlete's time zone, written in UTC. In Israel in winter, a Monday workout is stored as Sunday 22:00Z. The nearest UTC midnight gives the date without knowing the zone; never cut the date from the string. The time zone in Settings only decides what "today" is and when quiet hours apply, so travelling never moves a workout.
 - **Values:** `durationValue` is a string. `targetValue` is `"EASY"` or a number of seconds relative to the athlete's base pace. `runnerPace` is `"EASY"` or seconds per km.
 - **Quirk:** some cool-downs have target `"EASY"` with a numeric `runnerPace`. The target wins: show "Easy".
 - **Names** can be Hebrew, have stray leading spaces, or be shorthand such as `400/200`. The summary line must come from the steps.
@@ -119,7 +119,7 @@ sub-x  <--hourly / on refresh--  your Worker  --> your D1
 - Each copy lives entirely in that person's own Cloudflare account. There is no shared server, telemetry, or way for one copy to see another.
 - Goal: a "Deploy to Cloudflare" button in the README, with no terminal needed. If it can't create the database and prompt for secrets reliably, fall back to a short command-line guide.
 - Only three values to enter: sub-x email, sub-x password, and an app key. Everything else is generated on first run.
-- Time zone comes from the first device unlocked; week start (default Sunday) and quiet hours are in Settings.
+- Time zone comes from the first device unlocked and can be changed in Settings; week start (default Sunday) and quiet hours are in Settings.
 - README covers setup, phone installation, updating, changing the password, and removing everything. It says plainly that this is unofficial and may break if sub-x changes.
 
 ## Security and privacy

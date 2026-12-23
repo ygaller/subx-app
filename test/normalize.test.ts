@@ -1,19 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, weekStart } from '../src/shared/dates.ts';
+import { addDays, weekStart, workoutDate } from '../src/shared/dates.ts';
 import type { Step } from '../src/shared/plan.ts';
 import { normalizeWorkouts } from '../src/worker/subx/normalize.ts';
 import { envelope, rawRepeat, rawStep, rawWorkout } from './fixtures.ts';
 
-const TZ = 'Asia/Jerusalem';
 const one = (over: Record<string, unknown>) =>
-  normalizeWorkouts(envelope([rawWorkout('a', '2026-12-20T22:00:00.000Z', over)]), TZ)[0]!;
+  normalizeWorkouts(envelope([rawWorkout('a', '2026-12-20T22:00:00.000Z', over)]))[0]!;
 const step = (over: Record<string, unknown>) => one({ steps: [rawStep(over)] }).steps[0] as Step;
 
 describe('dates', () => {
-  it('uses the local calendar date, in winter and summer time', () => {
+  it('uses the coach’s calendar date, in winter and summer time', () => {
     const dates = ['2026-12-20T22:00:00.000Z', '2026-07-05T21:00:00.000Z', '2026-03-26T22:00:00.000Z', '2026-03-27T21:00:00.000Z'];
-    expect(normalizeWorkouts(envelope(dates.map((d, i) => rawWorkout(String(i), d))), TZ).map((w) => w.date))
+    expect(normalizeWorkouts(envelope(dates.map((d, i) => rawWorkout(String(i), d)))).map((w) => w.date))
       .toEqual(['2026-12-21', '2026-07-06', '2026-03-27', '2026-03-28']);
+  });
+  it('reads local midnight anywhere from the Americas to Asia', () => {
+    const midnights = ['2026-12-21T08:00:00.000Z', '2026-12-21T05:00:00.000Z', '2026-12-21T00:00:00.000Z', '2026-12-20T23:00:00.000Z', '2026-12-20T15:00:00.000Z'];
+    expect(new Set(midnights.map(workoutDate))).toEqual(new Set(['2026-12-21']));
   });
   it('finds the start of the week', () => {
     expect(weekStart('2026-12-26', 0)).toBe('2026-12-20');
@@ -60,6 +63,6 @@ describe('normalizeWorkouts', () => {
     ['no workout', envelope([{ _id: 'a', dateObject: '2026-12-20T22:00:00.000Z' }])],
     ['no steps', envelope([rawWorkout('a', '2026-12-20T22:00:00.000Z', { steps: null })])],
   ])('rejects a malformed response: %s', (_name, body) => {
-    expect(() => normalizeWorkouts(body, TZ)).toThrow(expect.objectContaining({ kind: 'malformed' }));
+    expect(() => normalizeWorkouts(body)).toThrow(expect.objectContaining({ kind: 'malformed' }));
   });
 });

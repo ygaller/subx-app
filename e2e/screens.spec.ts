@@ -79,6 +79,12 @@ test('settings', async ({ page }) => {
   await page.getByLabel('Appearance').selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.getByLabel('Appearance').selectOption('dark');
+  const zone = page.getByLabel('Time zone');
+  await expect(zone).toHaveValue('Asia/Jerusalem');
+  const saved = page.waitForRequest((r) => r.method() === 'PUT');
+  await zone.selectOption('America/New_York');
+  expect((await saved).postDataJSON()).toEqual({ timeZone: 'America/New_York' });
+  await expect(page.getByRole('status')).toHaveText('Time zone saved');
   await picture(page, 'settings');
   await page.getByRole('button', { name: 'Back to week' }).click();
   await expect(page.locator('.week')).toBeVisible();
