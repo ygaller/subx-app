@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "subx-app",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // No public address yet: this version only runs on its hourly schedule.
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["10 * * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "subx-app", "migrations_dir": "migrations" }]
+}
