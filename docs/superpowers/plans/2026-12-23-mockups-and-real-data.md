@@ -45,7 +45,7 @@
 
 **Interfaces:** Produces `classifyAccess(res: Response): 'ok' | 'signed-out' | 'bot-check' | 'unavailable'`.
 
-- [ ] Test first: 200 is `ok`; 401 is `signed-out`; any status with header `cf-mitigated: challenge` is `bot-check`; 429 without it and 5xx are `unavailable`.
-- [ ] The user signs in to Cloudflare with `npx wrangler login`.
-- [ ] Deploy a Worker that makes one request without credentials per hour and stores only the classification. Expected: `signed-out`.
-- [ ] If it reports `bot-check`, stop and discuss asking sub-x for access. Otherwise write the plan for sync, app, alerts, Garmin, calendar and sharing.
+- [x] Test first: 200 is `ok`; 401 is `signed-out`; any status with header `cf-mitigated: challenge` is `bot-check`; 429 without it and 5xx are `unavailable`.
+- [x] The user signs in to Cloudflare with `npx wrangler login`.
+- [x] Deploy a Worker that makes one request without credentials per hour and stores only the classification. Expected: `signed-out`.
+- [x] If it reports `bot-check`, stop and discuss asking sub-x for access. Otherwise write the plan for sync, app, alerts, Garmin, calendar and sharing.
