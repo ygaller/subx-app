@@ -1,0 +1,116 @@
+import { expect, type Page, test } from '@playwright/test';
+import type { Plan } from '../src/shared/api.ts';
+import { plan } from './plan.ts';
+
+let problems: string[];
+
+async function show(page: Page, { data = plan, theme = 'dark', path = '/' }: { data?: Plan; theme?: string; path?: string } = {}) {
+  problems = [];
+  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+  page.on('pageerror', (e) => problems.push(e.message));
+  await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
+  await page.route('**/api/plan', (r) => r.fulfill({ json: data }));
+  await page.route(/\/api\/(state|seen|settings|lock)$/, (r) => r.fulfill({ json: { ok: true } }));
+  await page.route('**/api/refresh', (r) => r.fulfill({ json: { result: 'synced' } }));
+  await page.goto(path);
+  await page.locator('.panes, .settings').first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+}
+const picture = (page: Page, name: string) =>
+  page.screenshot({ path: `test-results/pictures/${test.info().project.name}-${name}.png`, fullPage: test.info().project.name === 'phone' });
+
+test.afterEach(async ({ page }) => {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'sideways scrolling').toBeLessThanOrEqual(0);
+  expect(problems).toEqual([]);
+});
+
+for (const theme of ['dark', 'light']) {
+  test(`week, ${theme}`, async ({ page }) => {
+    await show(page, { theme });
+    await expect(page.locator('.left')).toHaveText('4 of 5 left');
+    await expect(page.getByText('2 × 2 km at 5:25, 3 × 1 km at 5:10').first()).toBeVisible();
+    expect(await page.evaluate(() => document.fonts.check('16px "Rubik Variable"', 'קל'))).toBe(true);
+    await picture(page, `week-${theme}`);
+  });
+  test(`changed workout, ${theme}`, async ({ page }) => {
+    await show(page, { theme, path: '/#workout%2Fthreshold' });
+    const change = page.locator('.change');
+    await expect(change).toContainText('4 × 1 km at 4:40');
+    await expect(change).toContainText('5 × 1 km at 4:35');
+    await expect(change).toContainText('Shown below');
+    const note = page.locator('.detail > .coach');
+    await expect(note.locator('p').first()).toHaveCSS('direction', 'rtl');
+    await expect(note.locator('p').last()).toHaveCSS('direction', 'ltr');
+    await expect(note.locator('bdi', { hasText: '4×1 km' })).toHaveCSS('direction', 'ltr');
+    await picture(page, `changed-${theme}`);
+  });
+}
+
+test('workout with two blocks and no note', async ({ page }) => {
+  await show(page, { path: '/#workout%2Fblocks' });
+  await expect(page.locator('.set')).toHaveCount(2);
+  await expect(page.locator('.pane-detail .coach')).toHaveCount(0);
+  await expect(page.locator('.pane-detail')).toContainText('About 13 km in total');
+  await picture(page, 'blocks');
+});
+
+test('open, tick, move and go back', async ({ page, isMobile }) => {
+  await show(page);
+  await page.locator('.row', { hasText: 'Zones' }).locator('.open').click();
+  const detail = page.locator('.pane-detail');
+  await expect(detail.getByRole('heading', { name: 'Zones' })).toBeVisible();
+  await detail.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(detail.getByRole('button', { name: 'Mark as not done' })).toBeVisible();
+  await detail.getByRole('button', { name: 'Move day' }).click();
+  await picture(page, 'move');
+  await page.getByRole('dialog').getByRole('button', { name: /^Friday/ }).click();
+  await expect(detail).toContainText('coach planned Thursday');
+  if (isMobile) {
+    await page.goBack();
+    await expect(page.locator('.week')).toBeVisible();
+  }
+  await expect(page.locator('.left')).toHaveText('3 of 5 left');
+  await expect(page.locator('.row', { hasText: 'Zones' })).toContainText('Coach planned Thursday');
+});
+
+test('settings', async ({ page }) => {
+  await show(page);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByLabel('Appearance').selectOption('light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByLabel('Appearance').selectOption('dark');
+  await picture(page, 'settings');
+  await page.getByRole('button', { name: 'Back to week' }).click();
+  await expect(page.locator('.week')).toBeVisible();
+});
+
+test('weeks without a plan', async ({ page }) => {
+  await show(page);
+  await page.getByRole('button', { name: 'Next week' }).click();
+  await expect(page.getByText('Your coach hasn’t published this week')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next week' })).toBeDisabled();
+  await picture(page, 'empty');
+  await page.getByRole('button', { name: 'This week' }).click();
+  await expect(page.locator('.week')).toBeVisible();
+});
+
+test('rejected login', async ({ page }) => {
+  await show(page, { data: { ...plan, sync: { ...plan.sync, error: 'login', errorSince: Date.now() } } });
+  await expect(page.getByRole('alert')).toContainText('Sub-x didn’t accept the login');
+  await picture(page, 'login-problem');
+});
+
+test('an old note in two languages keeps each line’s direction', async ({ page }) => {
+  const threshold = plan.workouts.find((w) => w.key === 'threshold')!;
+  const before = { ...threshold.change!.before!, notes: 'לשמור על 4:40\nEasy shoes' };
+  await show(page, { data: { ...plan, workouts: [{ ...threshold, notes: '', change: { at: threshold.change!.at, before } }] }, path: '/#workout%2Fthreshold' });
+  const lines = page.locator('.change dl', { hasText: 'Note' }).locator('dd').first().locator('p');
+  await expect(lines.first()).toHaveCSS('direction', 'rtl');
+  await expect(lines.last()).toHaveCSS('direction', 'ltr');
+});
+
+test('long names and notes wrap', async ({ page }) => {
+  const long = 'אבגדהו'.repeat(30);
+  await show(page, { data: { ...plan, workouts: plan.workouts.map((w) => ({ ...w, name: long, notes: `${long} ${'x'.repeat(200)}` })) }, path: '/#workout%2Fzone' });
+  await expect(page.locator('.pane-detail').getByRole('button', { name: 'Done', exact: true })).toBeVisible();
+});

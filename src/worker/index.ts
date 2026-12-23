@@ -1,7 +1,9 @@
+import { app, type AppEnv } from './routes.ts';
 import { checkAccess } from './subx/access.ts';
-import { syncPlan, type SyncEnv } from './sync.ts';
+import { syncPlan } from './sync.ts';
 
 export default {
+  fetch: app.fetch,
   async scheduled(_event, env) {
     if ((await syncPlan(env)) !== 'not-set-up') return;
     // Until setup is complete, keep confirming that sub-x is reachable.
@@ -10,4 +12,4 @@ export default {
       .bind(new Date().toISOString(), result, status)
       .run();
   },
-} satisfies ExportedHandler<SyncEnv>;
+} satisfies ExportedHandler<AppEnv>;

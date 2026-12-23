@@ -10,8 +10,9 @@ CREATE INDEX workouts_date ON workouts (date);
 CREATE TABLE user_state (
   key TEXT PRIMARY KEY,
   done INTEGER NOT NULL DEFAULT 0,
+  done_at INTEGER NOT NULL DEFAULT 0,
   moved_to TEXT,
-  updated_at INTEGER NOT NULL
+  moved_at INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE changes (
@@ -29,7 +30,8 @@ CREATE INDEX changes_key ON changes (key);
 CREATE TABLE settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   time_zone TEXT,
-  week_start INTEGER NOT NULL DEFAULT 0
+  week_start INTEGER NOT NULL DEFAULT 0,
+  session_secret TEXT
 );
 INSERT INTO settings (id) VALUES (1);
 
@@ -45,3 +47,8 @@ CREATE TABLE sync_state (
   empty_weeks TEXT NOT NULL DEFAULT '[]'
 );
 INSERT INTO sync_state (id) VALUES (1);
+
+CREATE TABLE unlock_failures (
+  address TEXT NOT NULL,
+  at INTEGER NOT NULL
+);

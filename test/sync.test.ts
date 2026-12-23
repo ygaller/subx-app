@@ -1,7 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { getPlatformProxy } from 'wrangler';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { syncPlan, type SyncEnv } from '../src/worker/sync.ts';
+import { useDatabase } from './db.ts';
 import { envelope, rawWorkout } from './fixtures.ts';
 
 const NOW = Date.parse('2026-12-23T10:00:00Z');
@@ -11,7 +10,7 @@ const mon = (id: string, name = 'Easy') => rawWorkout(id, '2026-12-20T22:00:00.0
 const thu = (id: string) => rawWorkout(id, '2026-12-23T22:00:00.000Z');
 const nextMon = (id: string) => rawWorkout(id, '2026-12-27T22:00:00.000Z');
 
-let proxy: Awaited<ReturnType<typeof getPlatformProxy<{ DB: D1Database }>>>;
+const database = useDatabase();
 let env: SyncEnv;
 let calls: string[];
 let plan: () => Response;
@@ -32,20 +31,9 @@ const rows = async <T = Record<string, unknown>>(sql: string) => (await env.DB.p
 const live = async () => (await rows<{ key: string }>('SELECT key FROM workouts WHERE removed = 0 ORDER BY date')).map((r) => r.key);
 const changes = async () => (await rows<{ kind: string; key: string }>('SELECT kind, key FROM changes ORDER BY id')).map((r) => `${r.kind} ${r.key}`);
 
-beforeAll(async () => {
-  proxy = await getPlatformProxy<{ DB: D1Database }>({ persist: false });
-});
-afterAll(() => proxy.dispose());
-
 beforeEach(async () => {
-  const DB = proxy.env.DB;
-  const old = (await DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name NOT LIKE 'sqlite%'").all<{ name: string }>()).results;
-  const sql = readdirSync('migrations').sort().map((f) => readFileSync(`migrations/${f}`, 'utf8')).join('\n');
-  await DB.batch([
-    ...old.map((t) => DB.prepare(`DROP TABLE "${t.name}"`)),
-    ...sql.split(/;\s*(?:\n|$)/).filter((s) => s.trim()).map((s) => DB.prepare(s)),
-    DB.prepare("UPDATE settings SET time_zone = 'Asia/Jerusalem'"),
-  ]);
+  const DB = await database.reset();
+  await DB.prepare("UPDATE settings SET time_zone = 'Asia/Jerusalem'").run();
   env = { DB, SUBX_EMAIL: 'me@example.com', SUBX_PASSWORD: 'secret-pass' };
   calls = [];
   returns(mon('a'), thu('b'));
@@ -76,7 +64,7 @@ describe('syncPlan', () => {
 
   it('keeps ticks and moved days when sub-x replaces the record', async () => {
     await sync();
-    await env.DB.prepare("INSERT INTO user_state VALUES ('a', 1, '2026-12-22', 0)").run();
+    await env.DB.prepare("INSERT INTO user_state (key, done, moved_to) VALUES ('a', 1, '2026-12-22')").run();
     returns(mon('new-id', 'Hard'), thu('b'));
     await sync(1);
     expect(await rows('SELECT w.key, w.subx_id, u.done, u.moved_to FROM workouts w JOIN user_state u USING (key)'))
@@ -86,8 +74,8 @@ describe('syncPlan', () => {
   it('clears a moved day only when the coach moves the workout to another week', async () => {
     await sync();
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO user_state VALUES ('a', 0, '2026-12-22', 0)"),
-      env.DB.prepare("INSERT INTO user_state VALUES ('b', 0, '2026-12-25', 0)"),
+      env.DB.prepare("INSERT INTO user_state (key, done, moved_to) VALUES ('a', 0, '2026-12-22')"),
+      env.DB.prepare("INSERT INTO user_state (key, done, moved_to) VALUES ('b', 0, '2026-12-25')"),
     ]);
     returns(nextMon('a'), rawWorkout('b', '2026-12-25T22:00:00.000Z'));
     await sync(1);
@@ -119,7 +107,7 @@ describe('syncPlan', () => {
 
   it('restores a removed workout with its tick', async () => {
     await sync();
-    await env.DB.prepare("INSERT INTO user_state VALUES ('b', 1, NULL, 0)").run();
+    await env.DB.prepare("INSERT INTO user_state (key, done, moved_to) VALUES ('b', 1, NULL)").run();
     returns(mon('a'));
     await sync(1);
     returns(mon('a'), thu('b'));

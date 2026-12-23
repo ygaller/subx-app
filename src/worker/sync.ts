@@ -120,7 +120,7 @@ async function save(DB: D1Database, fetched: Workout[], { from, to, now, weekSta
     put(before.key, after);
     record(before.key, 'changed', before, after);
     if (week(before.date) !== week(after.date)) {
-      statements.push(DB.prepare('UPDATE user_state SET moved_to = NULL, updated_at = ? WHERE key = ?').bind(now, before.key));
+      statements.push(DB.prepare('UPDATE user_state SET moved_to = NULL, moved_at = ? WHERE key = ?').bind(now, before.key));
     }
   }
   for (const { before, after } of diff.replaced) put(before.key, after);

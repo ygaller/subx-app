@@ -1,0 +1,22 @@
+import type { WorkoutContent } from './plan.ts';
+
+export type Snapshot = WorkoutContent & { date: string };
+
+export interface PlanWorkout extends Snapshot {
+  key: string;
+  done: boolean;
+  movedTo: string | null;
+  /** Unseen news from the coach. `before` is null for a new workout. */
+  change: { at: number; before: Snapshot | null } | null;
+}
+
+export interface Plan {
+  workouts: PlanWorkout[];
+  /** Workouts the coach removed and the user hasn't acknowledged. */
+  removed: { key: string; at: number; date: string; name: string }[];
+  sync: { lastSuccess: number | null; error: string | null; errorSince: number | null };
+  settings: { timeZone: string | null; weekStart: number };
+}
+
+/** One tick or move. `at` decides which one wins, separately for each field. */
+export type StateChange = { key: string; at: number } & ({ done: boolean } | { movedTo: string | null });
