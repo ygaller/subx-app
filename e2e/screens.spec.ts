@@ -13,7 +13,7 @@ async function show(page: Page, { data = plan, theme = 'dark', path = '/' }: { d
   await page.route(/\/api\/(state|seen|settings|lock)$/, (r) => r.fulfill({ json: { ok: true } }));
   await page.route('**/api/refresh', (r) => r.fulfill({ json: { result: 'synced' } }));
   await page.goto(path);
-  await page.locator('.panes, .settings').first().waitFor();
+  await page.locator('.panes, .settings, .month').first().waitFor();
   await page.evaluate(() => document.fonts.ready);
 }
 const picture = (page: Page, name: string) =>
@@ -124,6 +124,41 @@ test('weeks without a plan', async ({ page }) => {
   await picture(page, 'empty');
   await page.getByRole('button', { name: 'This week' }).click();
   await expect(page.locator('.week')).toBeVisible();
+});
+
+for (const theme of ['dark', 'light']) {
+  test(`month, ${theme}`, async ({ page, isMobile }) => {
+    await show(page, { theme });
+    await page.getByRole('button', { name: 'Month', exact: true }).click();
+    const side = page.locator('.side');
+    const zones = page.locator('.cell[aria-label*="Zones"]');
+    await page.locator('.cell[aria-label*="Threshold"]').click();
+    await expect(side).toContainText('5 × 1 km at 4:35');
+    await expect(side.locator('.tag')).toHaveText('Changed');
+    await picture(page, `month-${theme}`);
+    await zones.click();
+    await side.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(zones).toHaveAttribute('aria-label', /, done$/);
+    await side.getByRole('button', { name: 'Open workout' }).click();
+    await expect(page.locator('.pane-detail').getByRole('heading', { name: 'Zones' })).toBeVisible();
+    if (isMobile) await page.getByRole('button', { name: 'Back to month' }).click();
+    else await page.goBack();
+    await expect(zones).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Week', exact: true }).click();
+    await expect(page.locator('.week')).toBeVisible();
+  });
+}
+
+test('earlier and later months', async ({ page }) => {
+  await show(page, { path: '/#month' });
+  await page.getByRole('button', { name: 'Next month' }).click();
+  await expect(page.locator('.side')).toContainText('Your coach hasn’t published');
+  await picture(page, 'month-empty');
+  await page.getByRole('button', { name: 'This month' }).click();
+  const back = page.getByRole('button', { name: 'Previous month' });
+  while (await back.isEnabled()) await back.click();
+  await expect(page.locator('.left')).toHaveText('1 workout');
+  await expect(page.locator('.side')).toContainText('Autumn');
 });
 
 test('rejected login', async ({ page }) => {

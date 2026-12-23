@@ -1,9 +1,9 @@
 import type { Plan, PlanWorkout } from '../shared/api.ts';
 import { addDays, weekStart } from '../shared/dates.ts';
 import { dayNumber, estimate, findBasePace, summarize, weekday, weekLabel } from '../shared/format.ts';
-import { Icon, IconButton, Mixed, Profile } from './parts.tsx';
-import { type AppState, markSeen, refresh, setDone } from './store.ts';
-import { ago } from './time.ts';
+import { Header } from './Header.tsx';
+import { Icon, Mixed, Profile } from './parts.tsx';
+import { type AppState, markSeen, setDone } from './store.ts';
 
 export const dayOf = (w: PlanWorkout) => w.movedTo ?? w.date;
 
@@ -12,17 +12,6 @@ export const inWeek = (plan: Plan, first: string) =>
   plan.workouts
     .filter((w) => weekStart(w.date, plan.settings.weekStart) === first)
     .sort((a, b) => dayOf(a).localeCompare(dayOf(b)));
-
-function Banner({ state, now }: { state: AppState; now: number }) {
-  const { error, errorSince } = state.plan!.sync;
-  const banner = (title: string, text: string) => <div className="banner" role="alert"><strong>{title}</strong>{text}</div>;
-  if (state.offline) return banner('You’re offline', 'This is your saved plan. Changes you make here will sync later.');
-  if (state.loginMissing) return banner('The sub-x login isn’t set up yet', 'Add it in your Cloudflare settings, then refresh.');
-  if (error === 'login') return banner('Sub-x didn’t accept the login', 'You’re seeing your saved plan. Update the password in your Cloudflare settings, then refresh.');
-  if (error === 'bot-check') return banner('Sub-x is blocking automatic checks for now', 'You’re seeing your saved plan. The app will try again in about an hour.');
-  if (error && errorSince && now - errorSince > 86_400_000) return banner('Sub-x hasn’t answered for a day', 'You’re seeing your saved plan. The app keeps trying every hour.');
-  return null;
-}
 
 function Row({ w, today, scale, basePace, selected, onOpen }: { w: PlanWorkout; today: string; scale: number; basePace: number; selected: boolean; onOpen: () => void }) {
   const day = dayOf(w);
@@ -45,9 +34,9 @@ function Row({ w, today, scale, basePace, selected, onOpen }: { w: PlanWorkout; 
   );
 }
 
-export function Week({ state, first, today, now, selected, onWeek, onOpen, onSettings }: {
+export function Week({ state, first, today, now, selected, onWeek, onOpen, onMonth, onSettings }: {
   state: AppState; first: string; today: string; now: number; selected?: string;
-  onWeek: (first: string) => void; onOpen: (key: string) => void; onSettings: () => void;
+  onWeek: (first: string) => void; onOpen: (key: string) => void; onMonth: () => void; onSettings: () => void;
 }) {
   const plan = state.plan!;
   const workouts = inWeek(plan, first);
@@ -60,28 +49,19 @@ export function Week({ state, first, today, now, selected, onWeek, onOpen, onSet
   const earliest = weekStart([current, ...dates].sort()[0]!, plan.settings.weekStart);
   const latest = weekStart([addDays(current, 7), ...dates].sort().at(-1)!, plan.settings.weekStart);
   const last = addDays(first, 6);
+  // Weeks from before the app was in use were never ticked.
+  const tracked = !plan.trackedFrom || last >= plan.trackedFrom;
+  const count = !workouts.length ? 'No workouts'
+    : !tracked ? `${workouts.length} workout${workouts.length === 1 ? '' : 's'}`
+    : left ? `${left} of ${workouts.length} left` : 'All done';
 
   return (
     <>
-      <header className="top">
-        <div>
-          <h1>{weekLabel(first, last)}</h1>
-          <p className="left">{workouts.length ? (left ? `${left} of ${workouts.length} left` : 'All done') : 'No workouts'}</p>
-        </div>
-        <div className="nav">
-          <IconButton icon="prev" label="Previous week" disabled={first <= earliest} onClick={() => onWeek(addDays(first, -7))} />
-          <IconButton icon="next" label="Next week" disabled={first >= latest} onClick={() => onWeek(addDays(first, 7))} />
-        </div>
-        <div className="status">
-          <span>{state.refreshing ? 'Checking sub-x…' : plan.sync.lastSuccess ? `Updated ${ago(plan.sync.lastSuccess, now)}` : 'Not updated yet'}</span>
-          <span className="nav">
-            {first !== current && <button className="plain text" onClick={() => onWeek(current)}>This week</button>}
-            <IconButton icon="sync" label="Check for updates" className={state.refreshing ? 'spin' : ''} disabled={state.refreshing} onClick={() => void refresh()} />
-            <IconButton icon="settings" label="Settings" onClick={onSettings} />
-          </span>
-        </div>
-      </header>
-      <Banner state={state} now={now} />
+      <Header state={state} now={now} title={weekLabel(first, last)} count={count} unit="week" view="week"
+        onPrev={first > earliest ? () => onWeek(addDays(first, -7)) : undefined}
+        onNext={first < latest ? () => onWeek(addDays(first, 7)) : undefined}
+        onCurrent={first === current ? undefined : () => onWeek(current)}
+        onView={onMonth} onSettings={onSettings} />
       {workouts.length || removed.length ? (
         <ul className="week">
           {Array.from({ length: 7 }, (_, i) => addDays(first, i)).map((day) => {

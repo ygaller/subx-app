@@ -23,6 +23,7 @@ const threshold = (times: number, seconds: number) => [warm, repeat(times, step(
 
 export const plan: Plan = {
   workouts: [
+    w('old', -70, 'Autumn', [step(km(9))]),
     w('last', -4, 'Easy', [step(km(7))], { done: true }),
     w('easy', 0, 'ריצה קלה', [step(km(8))], { done: true, notes: 'דופק נמוך, בלי לרדוף אחרי הקצב.' }),
     w('blocks', 1, '2/1', [warm, repeat(2, step(km(2), pace(325)), rest(km(0.5), pace(390))), repeat(3, step(km(1), pace(310)), rest(km(0.5))), cool]),
@@ -35,5 +36,6 @@ export const plan: Plan = {
   ],
   removed: [{ key: 'gone', at: Date.now() - 60_000, date: addDays(sunday, 5), name: 'Hills' }],
   sync: { lastSuccess: Date.now() - 120_000, error: null, errorSince: null },
+  trackedFrom: addDays(sunday, -7),
   settings: { timeZone: TIME_ZONE, weekStart: 0 },
 };

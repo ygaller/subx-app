@@ -1,4 +1,4 @@
-import { addDays, localDate, weekStart } from '../shared/dates.ts';
+import { addDays, addMonths, localDate, weekStart } from '../shared/dates.ts';
 import type { Workout, WorkoutContent } from '../shared/plan.ts';
 import { diffPlan, type StoredWorkout } from './diff.ts';
 import { type ErrorKind, findApiKey, getWorkouts, signIn, SubxError } from './subx/client.ts';
@@ -21,7 +21,10 @@ interface State {
   last_success: number | null;
   api_key: string | null;
   empty_weeks: string;
+  tracked_from: string | null;
 }
+
+const HISTORY_MONTHS = 3;
 
 export async function syncPlan(
   env: SyncEnv,
@@ -38,14 +41,13 @@ export async function syncPlan(
   if (claim.meta.changes === 0) return 'skipped';
 
   try {
-    const state = (await DB.prepare('SELECT last_success, api_key, empty_weeks FROM sync_state').first<State>())!;
+    const state = (await DB.prepare('SELECT last_success, api_key, empty_weeks, tracked_from FROM sync_state').first<State>())!;
     const token = await signInWithKey(DB, fetcher, state.api_key, email, password);
     const from = addDays(weekStart(localDate(new Date(now), settings.time_zone), settings.week_start), -7);
     const to = addDays(from, 7 * 7);
-    // Ask for a day more on each side, then filter by local date, so time zones can't cut off an edge.
-    const body = await getWorkouts(fetcher, token, new Date(`${addDays(from, -1)}T00:00:00Z`), new Date(`${addDays(to, 1)}T00:00:00Z`));
-    const fetched = normalizeWorkouts(body).filter((w) => w.date >= from && w.date < to);
+    const fetched = await fetchRange(fetcher, token, from, to);
     await save(DB, fetched, { from, to, now, weekStartDay: settings.week_start, state });
+    if (!state.tracked_from) await loadHistory(DB, fetcher, token, from, now);
     return 'synced';
   } catch (e) {
     const kind = e instanceof SubxError ? e.kind : 'malformed';
@@ -54,6 +56,29 @@ export async function syncPlan(
     ).bind(kind === 'bot-check' ? now + BOT_CHECK_WAIT : 0, kind, now).run();
     if (!(e instanceof SubxError)) throw e;
     return kind;
+  }
+}
+
+async function fetchRange(fetcher: typeof fetch, token: string, from: string, to: string) {
+  // Ask for a day more on each side, then filter by local date, so time zones can't cut off an edge.
+  const body = await getWorkouts(fetcher, token, new Date(`${addDays(from, -1)}T00:00:00Z`), new Date(`${addDays(to, 1)}T00:00:00Z`));
+  return normalizeWorkouts(body).filter((w) => w.date >= from && w.date < to);
+}
+
+/** Loads the months before the first check, once. The plan is already saved, so a failure only means trying again next time. */
+async function loadHistory(DB: D1Database, fetcher: typeof fetch, token: string, until: string, now: number) {
+  try {
+    const old = await fetchRange(fetcher, token, addMonths(until, -HISTORY_MONTHS), until);
+    await DB.batch([
+      ...old.map((w) => DB.prepare(
+        `INSERT INTO workouts (key, subx_id, date, content) SELECT ?1, ?1, ?2, ?3
+         WHERE NOT EXISTS (SELECT 1 FROM workouts WHERE key = ?1 OR subx_id = ?1)`,
+      ).bind(w.id, w.date, contentJson(w))),
+      DB.prepare('UPDATE sync_state SET tracked_from = ?').bind(until),
+    ]);
+  } catch (e) {
+    if (!(e instanceof SubxError)) throw e;
+    if (e.kind === 'bot-check') await DB.prepare('UPDATE sync_state SET retry_after = ?').bind(now + BOT_CHECK_WAIT).run();
   }
 }
 

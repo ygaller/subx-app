@@ -13,7 +13,7 @@ const nextMon = (id: string) => rawWorkout(id, '2026-12-27T22:00:00.000Z');
 const database = useDatabase();
 let env: SyncEnv;
 let calls: string[];
-let plan: () => Response;
+let plan: (url: string) => Response;
 
 const json = (body: unknown, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers });
 const fetcher = (async (input: RequestInfo | URL) => {
@@ -22,7 +22,7 @@ const fetcher = (async (input: RequestInfo | URL) => {
   if (url.includes('signInWithPassword')) return json({ idToken: 'token' });
   if (url.endsWith('.js')) return new Response(KEY);
   if (url.includes('www.sub.cx')) return new Response('/static/js/main.abc.js');
-  return plan();
+  return plan(url);
 }) as typeof fetch;
 
 const returns = (...records: unknown[]) => { plan = () => json(envelope(records)); };
@@ -44,6 +44,43 @@ describe('syncPlan', () => {
     expect(await sync()).toBe('synced');
     expect(await live()).toEqual(['a', 'b']);
     expect(await changes()).toEqual([]);
+  });
+
+  it('loads the three months before once, without news', async () => {
+    const old = rawWorkout('old', '2026-09-14T21:00:00.000Z');
+    const tooOld = rawWorkout('too-old', '2026-08-20T21:00:00.000Z');
+    returns(tooOld, old, mon('a'), thu('b'));
+    await sync();
+    expect(await live()).toEqual(['old', 'a', 'b']);
+    await sync(1);
+    expect(calls.filter((c) => c.endsWith('/getWorkouts'))).toHaveLength(3);
+    expect(await changes()).toEqual([]);
+    expect(await rows('SELECT tracked_from FROM sync_state')).toEqual([{ tracked_from: '2026-12-13' }]);
+  });
+
+  it('never replaces or repeats a stored workout when loading earlier months', async () => {
+    await env.DB.prepare("INSERT INTO workouts (key, subx_id, date, content) VALUES ('k', 'old', '2026-12-08', '{\"name\":\"Mine\",\"notes\":\"\",\"steps\":[]}')").run();
+    returns(rawWorkout('old', '2026-12-07T22:00:00.000Z'), mon('a'));
+    await sync();
+    expect(await live()).toEqual(['k', 'a']);
+  });
+
+  it('keeps the plan and tries again later when earlier months fail', async () => {
+    let requests = 0;
+    plan = () => (++requests === 2 ? json({}, 500) : json(envelope([rawWorkout('old', '2026-10-05T21:00:00.000Z'), mon('a')])));
+    expect(await sync()).toBe('synced');
+    expect(await live()).toEqual(['a']);
+    expect(await rows('SELECT error, tracked_from FROM sync_state')).toEqual([{ error: null, tracked_from: null }]);
+    await sync(1);
+    expect(await live()).toEqual(['old', 'a']);
+  });
+
+  it('waits an hour when earlier months meet a bot check', async () => {
+    let requests = 0;
+    plan = () => (++requests === 2 ? json({}, 429, { 'cf-mitigated': 'challenge' }) : json(envelope([mon('a')])));
+    expect(await sync()).toBe('synced');
+    expect(await sync(0.5)).toBe('skipped');
+    expect(await sync(1)).toBe('synced');
   });
 
   it('does nothing until the login and time zone are known', async () => {

@@ -21,6 +21,23 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+export const monthStart = (date: string) => `${date.slice(0, 7)}-01`;
+
+/** First day of the month that is `months` away. */
+export function addMonths(date: string, months: number): string {
+  const d = new Date(`${monthStart(date)}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Every day of the whole weeks that cover a month. */
+export function monthDays(month: string, startDay: number): string[] {
+  const days: string[] = [];
+  const end = addMonths(month, 1);
+  for (let day = weekStart(monthStart(month), startDay); day < end || days.length % 7; day = addDays(day, 1)) days.push(day);
+  return days;
+}
+
 /** First day of the week containing `date`. startDay: 0 is Sunday. */
 export function weekStart(date: string, startDay: number): string {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();

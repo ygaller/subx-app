@@ -140,6 +140,9 @@ export function weekLabel(first: string, last: string): string {
     : `${formatDate(first, { day: 'numeric', month: 'long' })} – ${end}`;
 }
 
+export const monthLabel = (month: string, today: string) =>
+  formatDate(month, { month: 'long', ...(month.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) });
+
 export interface ChangeLine {
   label: string;
   before: string;

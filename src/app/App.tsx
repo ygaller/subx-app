@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { localDate, weekStart } from '../shared/dates.ts';
+import { localDate, monthStart, weekStart } from '../shared/dates.ts';
+import { Month } from './Month.tsx';
 import { Settings } from './Settings.tsx';
 import { getState, open, subscribe } from './store.ts';
 import { Unlock } from './Unlock.tsx';
@@ -45,6 +46,9 @@ export function App() {
   const now = useNow();
   const isWide = useWide();
   const [week, setWeek] = useState<string | null>(null);
+  const [month, setMonth] = useState<string | null>(null);
+  const [day, setDay] = useState<string | null>(null);
+  const [from, setFrom] = useState<'week' | 'month'>('week');
   const listScroll = useRef(0);
   const showDetail = route.startsWith('workout/');
 
@@ -67,6 +71,18 @@ export function App() {
   if (route === 'settings') return <><Settings plan={plan} onBack={back} />{notice}</>;
 
   const today = localDate(new Date(now), plan.settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const settings = () => { listScroll.current = scrollY; go('settings'); };
+  if (route === 'month') {
+    return (
+      <>
+        <Month state={state} month={month ?? monthStart(today)} today={today} now={now} selected={day} onSettings={settings}
+          onMonth={(m) => { setMonth(m); setDay(null); }} onSelect={setDay}
+          onOpen={(w) => { listScroll.current = scrollY; setWeek(w.date); setFrom('month'); go(`workout/${w.key}`); }}
+          onWeek={() => { listScroll.current = 0; setFrom('week'); go(''); }} />
+        {notice}
+      </>
+    );
+  }
   const opened = showDetail ? plan.workouts.find((w) => w.key === route.slice('workout/'.length)) : undefined;
   const first = week ? weekStart(week, plan.settings.weekStart) : weekStart(opened?.date ?? today, plan.settings.weekStart);
   const workouts = inWeek(plan, first);
@@ -74,15 +90,16 @@ export function App() {
 
   const openWorkout = (key: string) => {
     listScroll.current = scrollY;
+    setFrom('week');
     if (isWide) replace(`workout/${key}`); else go(`workout/${key}`);
   };
   return (
     <div className={`panes ${opened ? 'show-detail' : ''}`}>
       <main className="pane-list">
-        <Week state={state} first={first} today={today} now={now} selected={isWide ? shown?.key : undefined} onWeek={setWeek} onOpen={openWorkout} onSettings={() => { listScroll.current = scrollY; go('settings'); }} />
+        <Week state={state} first={first} today={today} now={now} selected={isWide ? shown?.key : undefined} onWeek={setWeek} onOpen={openWorkout} onMonth={() => { listScroll.current = 0; go('month'); }} onSettings={settings} />
       </main>
       <section className="pane-detail" aria-label="Workout">
-        {shown && <Workout key={shown.key} w={shown} plan={plan} now={now} onBack={back} />}
+        {shown && <Workout key={shown.key} w={shown} plan={plan} now={now} from={from} onBack={back} />}
       </section>
       {notice}
     </div>

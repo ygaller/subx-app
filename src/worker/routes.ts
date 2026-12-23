@@ -123,7 +123,7 @@ app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404));
 
 interface WorkoutRow { key: string; date: string; content: string; done: number | null; moved_to: string | null }
 interface ChangeRow { key: string; kind: string; before: string | null; detected_at: number }
-interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number }
+interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null }
 
 async function readPlan(DB: D1Database): Promise<Plan> {
   const since = addDays(localDate(new Date(), 'UTC'), -HISTORY_DAYS);
@@ -131,7 +131,7 @@ async function readPlan(DB: D1Database): Promise<Plan> {
     DB.prepare(`SELECT w.key, w.date, w.content, u.done, u.moved_to FROM workouts w LEFT JOIN user_state u USING (key)
       WHERE w.removed = 0 AND w.date >= ? ORDER BY w.date`).bind(since),
     DB.prepare('SELECT key, kind, before, detected_at FROM changes WHERE seen_at IS NULL ORDER BY id'),
-    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start FROM sync_state JOIN settings USING (id)'),
+    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from FROM sync_state JOIN settings USING (id)'),
   ]) as [D1Result<WorkoutRow>, D1Result<ChangeRow>, D1Result<StateRow>];
 
   const news = new Map<string, ChangeRow[]>();
@@ -163,6 +163,7 @@ async function readPlan(DB: D1Database): Promise<Plan> {
   return {
     workouts: shown,
     removed,
+    trackedFrom: s.tracked_from,
     sync: { lastSuccess: s.last_success, error: s.error, errorSince: s.error_since },
     settings: { timeZone: s.time_zone, weekStart: s.week_start },
   };

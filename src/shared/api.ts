@@ -14,6 +14,8 @@ export interface Plan {
   workouts: PlanWorkout[];
   /** Workouts the coach removed and the user hasn't acknowledged. */
   removed: { key: string; at: number; date: string; name: string }[];
+  /** First day covered by regular checks. Earlier workouts were loaded as history. */
+  trackedFrom: string | null;
   sync: { lastSuccess: number | null; error: string | null; errorSince: number | null };
   settings: { timeZone: string | null; weekStart: number };
 }

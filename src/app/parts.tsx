@@ -29,15 +29,14 @@ export const CoachText = ({ text }: { text: string }) => (
   </div>
 );
 
-/** Effort over the workout. `scale` is the longest workout of the week, in meters. */
-export function Profile({ steps, basePace, scale }: { steps: WorkoutContent['steps']; basePace: number; scale?: number }) {
+/** Effort over the workout. `scale` is the longest workout of the week, in meters; without it the chart fills the width. */
+export function Profile({ steps, basePace, scale, height = scale ? 26 : 88 }: { steps: WorkoutContent['steps']; basePace: number; scale?: number; height?: number }) {
   const bars = flatten(steps).map((s) => ({ meters: Math.max(stepMeters(s, basePace).meters, 80), height: barHeight(s), effort: effort(s) }));
   if (!bars.length) return null;
   const total = bars.reduce((sum, b) => sum + b.meters, 0);
   const top = Math.max(...bars.map((b) => b.height));
-  const full = scale ? 26 : 88;
   return (
-    <div className={`profile ${scale ? '' : 'large'}`} aria-hidden="true" style={{ width: scale ? `${Math.min(100, (total / scale) * 100)}%` : '100%', height: (full * top) / 100 }}>
+    <div className="profile" aria-hidden="true" style={{ width: scale ? `${Math.min(100, (total / scale) * 100)}%` : '100%', height: (height * top) / 100 }}>
       {bars.map((b, i) => <i key={i} className={b.effort} style={{ flexGrow: b.meters, height: `${(b.height / top) * 100}%` }} />)}
     </div>
   );

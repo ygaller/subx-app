@@ -74,7 +74,7 @@ function MoveDialog({ w, plan, onClose }: { w: PlanWorkout; plan: Plan; onClose:
   );
 }
 
-export function Workout({ w, plan, now, onBack }: { w: PlanWorkout; plan: Plan; now: number; onBack: () => void }) {
+export function Workout({ w, plan, now, from, onBack }: { w: PlanWorkout; plan: Plan; now: number; from: 'week' | 'month'; onBack: () => void }) {
   const [moving, setMoving] = useState(false);
   const basePace = findBasePace(plan.workouts);
   const day = dayOf(w);
@@ -83,7 +83,7 @@ export function Workout({ w, plan, now, onBack }: { w: PlanWorkout; plan: Plan; 
   return (
     <article className="detail">
       <div className="bar">
-        <IconButton icon="prev" label="Back to week" onClick={onBack} />
+        <IconButton icon="prev" label={`Back to ${from}`} onClick={onBack} />
         <span>{weekday(day)} {dayNumber(day)}{w.movedTo && `, coach planned ${weekday(w.date)}`}</span>
       </div>
       <h2 dir="auto">{w.name || 'Workout'}</h2>
