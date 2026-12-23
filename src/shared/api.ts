@@ -8,6 +8,8 @@ export interface PlanWorkout extends Snapshot {
   movedTo: string | null;
   /** Unseen news from the coach. `before` is null for a new workout. */
   change: { at: number; before: Snapshot | null } | null;
+  /** The last time it was sent to the watch. `changed` means the coach edited it afterwards. */
+  garmin: { result: 'sent' | 'unknown'; at: number; changed: boolean } | null;
 }
 
 export interface Plan {

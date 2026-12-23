@@ -17,7 +17,7 @@ const repeat = (times: number, ...steps: Step[]): Repeat => ({ kind: 'repeat', t
 const warm = step(min(15), easy, 'WARMUP');
 const cool = step(km(1.5), easy, 'COOLDOWN');
 const w = (key: string, day: number, name: string, steps: PlanWorkout['steps'], over: Partial<PlanWorkout> = {}): PlanWorkout =>
-  ({ key, date: addDays(sunday, day), name, notes: '', steps, done: false, movedTo: null, change: null, ...over });
+  ({ key, date: addDays(sunday, day), name, notes: '', steps, done: false, movedTo: null, change: null, garmin: null, ...over });
 
 const threshold = (times: number, seconds: number) => [warm, repeat(times, step(km(1), pace(seconds)), rest(min(2))), step({ type: 'open' }, easy, 'COOLDOWN')];
 

@@ -15,7 +15,7 @@ export type SyncResult = 'synced' | 'skipped' | 'not-set-up' | ErrorKind;
 const MINUTE = 60_000;
 const MIN_INTERVAL = MINUTE;
 const MAX_RUN = 5 * MINUTE;
-const BOT_CHECK_WAIT = 60 * MINUTE;
+export const BOT_CHECK_WAIT = 60 * MINUTE;
 
 interface State {
   last_success: number | null;
@@ -59,10 +59,12 @@ export async function syncPlan(
   }
 }
 
+/** Asks for a day more on each side, so time zones can't cut off an edge. */
+export const fetchRaw = (fetcher: typeof fetch, token: string, from: string, to: string) =>
+  getWorkouts(fetcher, token, new Date(`${addDays(from, -1)}T00:00:00Z`), new Date(`${addDays(to, 1)}T00:00:00Z`));
+
 async function fetchRange(fetcher: typeof fetch, token: string, from: string, to: string) {
-  // Ask for a day more on each side, then filter by local date, so time zones can't cut off an edge.
-  const body = await getWorkouts(fetcher, token, new Date(`${addDays(from, -1)}T00:00:00Z`), new Date(`${addDays(to, 1)}T00:00:00Z`));
-  return normalizeWorkouts(body).filter((w) => w.date >= from && w.date < to);
+  return normalizeWorkouts(await fetchRaw(fetcher, token, from, to)).filter((w) => w.date >= from && w.date < to);
 }
 
 /** Loads the months before the first check, once. The plan is already saved, so a failure only means trying again next time. */
@@ -82,7 +84,7 @@ async function loadHistory(DB: D1Database, fetcher: typeof fetch, token: string,
   }
 }
 
-async function signInWithKey(DB: D1Database, fetcher: typeof fetch, known: string | null, email: string, password: string) {
+export async function signInWithKey(DB: D1Database, fetcher: typeof fetch, known: string | null, email: string, password: string) {
   if (known) {
     try {
       return await signIn(fetcher, known, email, password);
@@ -161,5 +163,5 @@ async function save(DB: D1Database, fetched: Workout[], { from, to, now, weekSta
   await DB.batch(statements);
 }
 
-const contentJson = ({ name, notes, steps }: Workout) => JSON.stringify({ name, notes, steps } satisfies WorkoutContent);
+export const contentJson = ({ name, notes, steps }: Workout) => JSON.stringify({ name, notes, steps } satisfies WorkoutContent);
 const changeJson = ({ date, name, notes, steps }: Workout) => JSON.stringify({ date, name, notes, steps });

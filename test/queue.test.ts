@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { applyQueue } from '../src/app/queue.ts';
 import type { Plan, PlanWorkout } from '../src/shared/api.ts';
 
-const w = (key: string, date: string): PlanWorkout => ({ key, date, name: key, notes: '', steps: [], done: false, movedTo: null, change: null });
+const w = (key: string, date: string): PlanWorkout => ({ key, date, name: key, notes: '', steps: [], done: false, movedTo: null, change: null, garmin: null });
 const plan: Plan = { workouts: [w('a', '2026-12-21'), w('b', '2026-12-22')], removed: [], trackedFrom: null, sync: { lastSuccess: 1, error: null, errorSince: null }, settings: { timeZone: 'UTC', weekStart: 0, quietFrom: '22:00', quietTo: '07:00' } };
 
 it('shows waiting ticks and moves on top of the saved plan', () => {

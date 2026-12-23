@@ -71,6 +71,15 @@ export function summarize(steps: Steps): string {
 
 const fullText = (steps: Steps) => steps.map((s) => (s.kind === 'step' ? phrase(s) : repeatPhrase(s, s.steps))).join(', ');
 
+/** The whole workout as plain text, one line for each step. */
+export function stepLines(steps: Steps): string[] {
+  const line = (s: Step) => {
+    const { duration, target, unit } = stepText(s);
+    return `${stepName(s)}: ${[duration, [target, unit].filter(Boolean).join(' ')].filter(Boolean).join(', ')}${s.note ? ` (${s.note})` : ''}`;
+  };
+  return steps.flatMap((s) => (s.kind === 'step' ? [line(s)] : [`${s.times} ×`, ...s.steps.map((x) => `   ${line(x)}`)]));
+}
+
 export const flatten = (steps: Steps): Step[] =>
   steps.flatMap((s) => (s.kind === 'step' ? [s] : Array.from({ length: s.times }, () => s.steps).flat()));
 

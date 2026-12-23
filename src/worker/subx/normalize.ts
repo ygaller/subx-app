@@ -69,3 +69,10 @@ export function normalizeWorkouts(body: unknown): Workout[] {
     };
   });
 }
+
+/** One workout both as sub-x sent it and in this app's form. */
+export function findRecord(body: unknown, id: string): { record: unknown; workout: Workout } | null {
+  const workout = normalizeWorkouts(body).find((w) => w.id === id);
+  const record = (body as { value: { _id: string }[] }).value.find((r) => r._id === id);
+  return workout && record ? { record, workout } : null;
+}

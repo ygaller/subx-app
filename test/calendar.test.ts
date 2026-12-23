@@ -1,0 +1,57 @@
+import { beforeEach, expect, it } from 'vitest';
+import { app, type AppEnv } from '../src/worker/routes.ts';
+import { buildCalendar } from '../src/worker/calendar.ts';
+import { useDatabase } from './db.ts';
+
+const w = (over = {}) => ({ key: 'a', date: '2026-12-31', movedTo: null, name: 'קל', notes: 'שורה, אחת; 4:35\nLine two \\ end', steps: [
+  { kind: 'step' as const, intensity: 'WARMUP', duration: { type: 'time' as const, seconds: 1200 }, target: { type: 'easy' as const }, note: '' },
+  { kind: 'repeat' as const, times: 5, steps: [{ kind: 'step' as const, intensity: 'INTERVAL', duration: { type: 'distance' as const, meters: 600 }, target: { type: 'pace' as const, secPerKm: 330, offset: 0 }, note: '' }] },
+], ...over });
+const unfold = (s: string) => s.replaceAll('\r\n ', '');
+
+it('writes an all-day event with steps and escaped notes', () => {
+  const lines = unfold(buildCalendar([w()], Date.parse('2026-12-23T10:00:00Z'))).split('\r\n');
+  expect(lines).toContain('DTSTART;VALUE=DATE:20261231');
+  expect(lines).toContain('DTEND;VALUE=DATE:20270101');
+  expect(lines).toContain('DTSTAMP:20261223T100000Z');
+  expect(lines).toContain('SUMMARY:\u2068קל\u2069: 5 × 600 m at 5:30');
+  const description = lines.find((l) => l.startsWith('DESCRIPTION:'))!;
+  expect(description).toContain('Warm-up: 20 min\\, Easy\\n5 ×\\n   Run: 600 m\\, 5:30 per km');
+  expect(description).toContain('שורה\\, אחת\\; 4:35\\nLine two \\\\ end');
+});
+it('uses the day the user chose', () => {
+  expect(buildCalendar([w({ movedTo: '2026-12-29' })], 0)).toContain('DTSTART;VALUE=DATE:20261229');
+});
+it('folds long lines without splitting Hebrew letters', () => {
+  const text = buildCalendar([w({ notes: 'אבג '.repeat(200) })], 0);
+  for (const line of text.split('\r\n')) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
+  expect(unfold(text)).toContain('אבג '.repeat(199));
+  expect(text).not.toContain('\uFFFD');
+});
+
+const database = useDatabase();
+const ORIGIN = 'https://app.example.com';
+let env: AppEnv;
+let cookie: string;
+const call = (method: string, path: string, body?: unknown, signedIn = true) =>
+  app.request(ORIGIN + path, { method, headers: { origin: ORIGIN, 'content-type': 'application/json', ...(signedIn ? { cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }, env);
+beforeEach(async () => {
+  env = { DB: await database.reset(), APP_KEY: 'invented-test-key-0123456789' };
+  cookie = (await call('POST', '/api/unlock', { key: env.APP_KEY }, false)).headers.get('set-cookie')!.split(';')[0]!;
+});
+
+it('opens only with the current link, and replacing it stops the old one', async () => {
+  expect((await call('POST', '/api/calendar', {}, false)).status).toBe(401);
+  const { path } = await (await call('POST', '/api/calendar', {})).json<{ path: string }>();
+  expect(path).toMatch(/^\/calendar\/[\w-]{43}\.ics$/);
+  expect((await (await call('POST', '/api/calendar', {})).json<{ path: string }>()).path).toBe(path);
+  const res = await call('GET', path, undefined, false);
+  expect([res.status, res.headers.get('content-type'), res.headers.get('cache-control')]).toEqual([200, 'text/calendar; charset=utf-8', 'private, no-store']);
+  const next = (await (await call('POST', '/api/calendar', { replace: true })).json<{ path: string }>()).path;
+  expect(next).not.toBe(path);
+  expect((await call('GET', path, undefined, false)).status).toBe(404);
+  expect((await call('GET', next, undefined, false)).status).toBe(200);
+});
+it('gives nothing away before a link exists', async () => {
+  for (const p of ['/calendar/.ics', '/calendar/null.ics', '/calendar/x', `/calendar/${'a'.repeat(43)}.ics`]) expect((await call('GET', p, undefined, false)).status).toBe(404);
+});

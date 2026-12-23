@@ -114,7 +114,7 @@ export function App() {
         <Week state={state} first={first} today={today} now={now} selected={isWide ? shown?.key : undefined} onWeek={setWeek} onOpen={openWorkout} onMonth={() => { listScroll.current = 0; go('month'); }} onSettings={settings} />
       </main>
       <section className="pane-detail" aria-label="Workout">
-        {shown && <Workout key={shown.key} w={shown} plan={plan} now={now} from={from} onBack={back} />}
+        {shown && <Workout key={shown.key} w={shown} plan={plan} now={now} from={from} offline={state.offline} sending={state.sending} onBack={back} />}
       </section>
       {notice}
     </div>

@@ -152,6 +152,49 @@ test('a notification opens its week or workout', async ({ page }) => {
   await expect(page.locator('.pane-detail').getByRole('heading', { name: 'Zones' })).toBeVisible();
 });
 
+test('send a workout to Garmin', async ({ page }) => {
+  await show(page, { path: '/#workout%2Fzone' });
+  let sent = 0;
+  const garmin = { result: 'sent' as const, at: Date.now(), changed: false };
+  await page.route('**/api/garmin', async (r) => {
+    expect(r.request().postDataJSON()).toEqual({ key: 'zone' });
+    sent++;
+    await page.unroute('**/api/plan');
+    await page.route('**/api/plan', (p) => p.fulfill({ json: { ...plan, workouts: plan.workouts.map((w) => (w.key === 'zone' ? { ...w, garmin } : w)) } }));
+    await new Promise((done) => setTimeout(done, 300));
+    await r.fulfill({ json: { result: 'sent' } });
+  });
+  const detail = page.locator('.pane-detail');
+  await detail.getByRole('button', { name: 'Send to Garmin' }).click();
+  await expect(detail.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+  await expect(detail).toContainText('Sent to Garmin today');
+  await expect(detail.getByRole('button', { name: 'Send again' })).toBeEnabled();
+  await expect(page.getByRole('status')).toContainText('It reaches your watch at its next sync');
+  await picture(page, 'garmin-sent');
+  expect(sent).toBe(1);
+});
+
+test('a workout changed after it was sent asks to be sent again', async ({ page }) => {
+  const garmin = { result: 'sent' as const, at: Date.now() - 86_400_000, changed: true };
+  await show(page, { data: { ...plan, workouts: plan.workouts.map((w) => ({ ...w, garmin })) }, path: '/#workout%2Fthreshold' });
+  await expect(page.locator('.pane-detail')).toContainText('Your coach changed this after you sent it');
+  await picture(page, 'garmin-changed');
+});
+
+test('copy and replace the calendar link', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await show(page, { path: '/#settings' });
+  await page.route('**/api/calendar', (r) => r.fulfill({ json: { path: r.request().postDataJSON().replace ? '/calendar/new.ics' : '/calendar/old.ics' } }));
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await expect(page.getByRole('status')).toHaveText('Link copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://localhost:8798/calendar/old.ics');
+  await page.getByRole('button', { name: 'Replace link' }).click();
+  await page.getByRole('button', { name: 'Replace and stop the old link' }).click();
+  await expect(page.getByRole('status')).toContainText('The old one no longer works');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://localhost:8798/calendar/new.ics');
+  await picture(page, 'calendar');
+});
+
 test('weeks without a plan', async ({ page }) => {
   await show(page);
   await page.getByRole('button', { name: 'Next week' }).click();

@@ -69,6 +69,36 @@ export async function signIn(fetcher: typeof fetch, key: string, email: string, 
   throw new SubxError('malformed', 'Unexpected sign-in answer');
 }
 
+const isOff = (body: unknown) => body === false || (typeof body === 'object' && body !== null && 'value' in body && body.value === false);
+
+/** False only when sub-x clearly says that no Garmin account is connected. */
+export async function hasGarmin(fetcher: typeof fetch, token: string): Promise<boolean> {
+  const res = await request(fetcher, `${API}/hasGarminOAuth`, { headers: { authorization: `Bearer ${token}` } });
+  if (res.status === 401) throw new SubxError('login', 'sub-x rejected the login');
+  if (!res.ok) throw new SubxError('unavailable', `sub-x answered ${res.status}`);
+  return !isOff(await readJson(res));
+}
+
+/** The same request as "Sync workout to watch" on sub-x's site. "unknown" means it may have worked. */
+export async function postGarminSync(fetcher: typeof fetch, token: string, record: unknown): Promise<'sent' | 'failed' | 'unknown'> {
+  let res: Response;
+  try {
+    res = await request(fetcher, `${API}/workout/garminSync`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(record),
+    });
+  } catch (e) {
+    if (e instanceof SubxError && e.kind === 'unavailable') return 'unknown';
+    throw e;
+  }
+  if (res.status >= 500) return 'unknown';
+  if (!res.ok) return 'failed';
+  const body = (await res.json().catch(() => null)) as { success?: unknown } | null;
+  if (body?.success === true) return 'sent';
+  return body?.success === false ? 'failed' : 'unknown';
+}
+
 export async function getWorkouts(fetcher: typeof fetch, token: string, from: Date, to: Date): Promise<unknown> {
   const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
   const res = await request(fetcher, `${API}/workout/getWorkouts?${query}`, {

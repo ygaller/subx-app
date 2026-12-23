@@ -4,7 +4,7 @@ import { addDays, weekStart } from '../shared/dates.ts';
 import { dayNumber, describeChange, effort, findBasePace, flatten, stepName, stepText, summarize, totalText, weekday } from '../shared/format.ts';
 import type { Step } from '../shared/plan.ts';
 import { CoachText, IconButton, Mixed, Profile } from './parts.tsx';
-import { markSeen, moveTo, notify, setDone } from './store.ts';
+import { markSeen, moveTo, notify, sendToGarmin, setDone } from './store.ts';
 import { when } from './time.ts';
 import { dayOf } from './Week.tsx';
 
@@ -74,11 +74,18 @@ function MoveDialog({ w, plan, onClose }: { w: PlanWorkout; plan: Plan; onClose:
   );
 }
 
-export function Workout({ w, plan, now, from, onBack }: { w: PlanWorkout; plan: Plan; now: number; from: 'week' | 'month'; onBack: () => void }) {
+export function Workout({ w, plan, now, from, offline, sending, onBack }: { w: PlanWorkout; plan: Plan; now: number; from: 'week' | 'month'; offline: boolean; sending: string | null; onBack: () => void }) {
   const [moving, setMoving] = useState(false);
   const basePace = findBasePace(plan.workouts);
   const day = dayOf(w);
   const total = totalText(w.steps, basePace);
+  const { garmin } = w;
+  const garminNote = sending === w.key ? 'Sending. This can take up to a minute.'
+    : offline ? 'Connect to the internet to send to Garmin.'
+    : garmin?.changed ? 'Your coach changed this after you sent it. Send it again to update your watch.'
+    : garmin?.result === 'unknown' ? `Sub-x didn’t confirm the send ${when(garmin.at, now)}. Check your watch.`
+    : garmin ? `Sent to Garmin ${when(garmin.at, now)}` : '';
+  const sendFirst = !w.done && (!garmin || garmin.changed);
   const used = [...new Set(flatten(w.steps).map(effort))];
   return (
     <article className="detail">
@@ -99,7 +106,11 @@ export function Workout({ w, plan, now, from, onBack }: { w: PlanWorkout; plan: 
         ))}
       </ul>
       <div className="acts">
-        <button className={`btn ${w.done ? '' : 'main-btn'}`} onClick={() => setDone(w.key, !w.done)}>{w.done ? 'Mark as not done' : 'Done'}</button>
+        {garminNote && <p className="sent">{garminNote}</p>}
+        <button className={`btn ${sendFirst ? 'main-btn' : ''}`} disabled={offline || Boolean(sending) || !w.steps.length} onClick={() => void sendToGarmin(w.key)}>
+          {sending === w.key ? 'Sending…' : garmin ? 'Send again' : 'Send to Garmin'}
+        </button>
+        <button className={`btn ${w.done || sendFirst ? '' : 'main-btn'}`} onClick={() => setDone(w.key, !w.done)}>{w.done ? 'Mark as not done' : 'Done'}</button>
         <button className="btn" onClick={() => setMoving(true)}>Move day</button>
       </div>
       {moving && <MoveDialog w={w} plan={plan} onClose={() => setMoving(false)} />}

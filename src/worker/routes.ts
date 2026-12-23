@@ -4,6 +4,8 @@ import type { Plan, PlanWorkout, Snapshot } from '../shared/api.ts';
 import { addDays, localDate, weekStart } from '../shared/dates.ts';
 import type { WorkoutContent } from '../shared/plan.ts';
 import { COOKIE, COOKIE_OPTIONS, createSession, isUsableKey, isValidSession, tryKey } from './auth.ts';
+import { buildCalendar, calendarPath, isCalendarToken } from './calendar.ts';
+import { sendToGarmin, sentJson } from './garmin.ts';
 import { deliver, pushKeys, removeSubscription, saveSubscription } from './push.ts';
 import { syncPlan, type SyncEnv } from './sync.ts';
 
@@ -68,6 +70,28 @@ app.post('/api/refresh', async (c) => {
     c.executionCtx.waitUntil(sync.catch(() => {}));
   } catch { /* no execution context in tests */ }
   return c.json({ result: await sync });
+});
+
+app.post('/api/garmin', async (c) => {
+  const { key } = await readBody(c);
+  if (typeof key !== 'string') return c.json({ error: 'invalid' }, 400);
+  const send = sendToGarmin(c.env, key);
+  try {
+    c.executionCtx.waitUntil(send.catch(() => {}));
+  } catch { /* no execution context in tests */ }
+  return c.json({ result: await send });
+});
+
+app.post('/api/calendar', async (c) => c.json({ path: await calendarPath(c.env.DB, (await readBody(c)).replace === true) }));
+
+// Google Calendar can't sign in, so this address is the secret.
+app.get('/calendar/:file', async (c) => {
+  const token = /^([\w-]+)\.ics$/.exec(c.req.param('file'))?.[1] ?? '';
+  if (!(await isCalendarToken(c.env.DB, token))) return c.text('Not found', 404);
+  const { workouts, sync } = await readPlan(c.env.DB);
+  return c.body(buildCalendar(workouts, sync.lastSuccess ?? 0), 200, {
+    'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex',
+  });
 });
 
 app.post('/api/state', async (c) => {
@@ -143,14 +167,15 @@ app.post('/api/push/test', async (c) => {
 
 app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404));
 
-interface WorkoutRow { key: string; date: string; content: string; done: number | null; moved_to: string | null }
+interface WorkoutRow { key: string; date: string; content: string; done: number | null; moved_to: string | null; result: 'sent' | 'unknown' | null; sent_at: number | null; sent: string | null }
 interface ChangeRow { key: string; kind: string; before: string | null; detected_at: number }
 interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null; quiet_from: string; quiet_to: string }
 
-async function readPlan(DB: D1Database): Promise<Plan> {
+export async function readPlan(DB: D1Database): Promise<Plan> {
   const since = addDays(localDate(new Date(), 'UTC'), -HISTORY_DAYS);
   const [workouts, changes, state] = await DB.batch([
-    DB.prepare(`SELECT w.key, w.date, w.content, u.done, u.moved_to FROM workouts w LEFT JOIN user_state u USING (key)
+    DB.prepare(`SELECT w.key, w.date, w.content, u.done, u.moved_to, g.result, g.sent_at, g.content AS sent
+      FROM workouts w LEFT JOIN user_state u USING (key) LEFT JOIN garmin_sends g USING (key)
       WHERE w.removed = 0 AND w.date >= ? ORDER BY w.date`).bind(since),
     DB.prepare('SELECT key, kind, before, detected_at FROM changes WHERE seen_at IS NULL ORDER BY id'),
     DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from, quiet_from, quiet_to FROM sync_state JOIN settings USING (id)'),
@@ -171,6 +196,7 @@ async function readPlan(DB: D1Database): Promise<Plan> {
       ...current,
       done: r.done === 1,
       movedTo: r.moved_to,
+      garmin: r.result && { result: r.result, at: r.sent_at!, changed: r.sent !== sentJson(r.date, r.content) },
       change: rows && !same ? { at: rows.at(-1)!.detected_at, before } : null,
     };
   });

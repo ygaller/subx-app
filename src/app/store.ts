@@ -9,6 +9,8 @@ export interface AppState {
   plan: Plan | null;
   offline: boolean;
   refreshing: boolean;
+  /** Key of the workout being sent to Garmin. */
+  sending: string | null;
   /** sub-x login or time zone hasn't been entered on the server. */
   loginMissing: boolean;
   notice: string;
@@ -32,7 +34,7 @@ let queue = read<StateChange[]>(QUEUE, []);
 let state: AppState = {
   phase: saved ? 'ready' : 'loading',
   plan: saved && applyQueue(saved, queue),
-  offline: false, refreshing: false, loginMissing: false, notice: '',
+  offline: false, refreshing: false, sending: null, loginMissing: false, notice: '',
 };
 const listeners = new Set<() => void>();
 
@@ -139,6 +141,32 @@ export async function refresh(byHand = true) {
   if (!res) notify('You’re offline');
   else if (result === 'synced') notify(newest() > before ? 'Your coach changed the plan' : 'No changes');
   else notify(RESULTS[result ?? ''] ?? 'Sub-x didn’t answer. Your saved plan is still here.');
+}
+
+const GARMIN: Record<string, string> = {
+  sent: 'Sent to Garmin. It reaches your watch at its next sync.',
+  unknown: 'Sub-x didn’t confirm. Check your watch before sending again.',
+  failed: 'Sub-x couldn’t send this workout',
+  busy: 'This workout is already being sent',
+  missing: 'This workout is no longer in the plan',
+  'plan-changed': 'Your coach just changed this workout. Check it, then send again.',
+  'not-connected': 'Garmin isn’t connected. Connect it on sub-x’s own site first.',
+  'not-set-up': RESULTS['not-set-up']!,
+  login: RESULTS.login!,
+  'bot-check': RESULTS['bot-check']!,
+};
+
+export async function sendToGarmin(key: string) {
+  if (state.sending) return;
+  update({ sending: key });
+  const res = await api('POST', 'garmin', { key });
+  // An error page or a lost connection says nothing about whether it was sent.
+  const result = res?.ok ? ((await res.json()) as { result: string }).result : 'unknown';
+  update({ sending: null });
+  if (state.phase !== 'ready') return;
+  if (result === 'plan-changed') await refresh(false);
+  else await loadPlan();
+  notify(GARMIN[result] ?? 'Sub-x didn’t answer, so nothing was sent. Try again.');
 }
 
 function enqueue(change: StateChange) {

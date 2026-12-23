@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Plan } from '../shared/api.ts';
 import { AlertSettings } from './AlertSettings.tsx';
+import { CalendarSettings } from './CalendarSettings.tsx';
 import { IconButton } from './parts.tsx';
 import { lock, saveSettings } from './store.ts';
 import { getPalette, getTheme, type Palette, PALETTES, setPalette, setTheme, type Theme } from './theme.ts';
@@ -59,6 +60,7 @@ export function Settings({ plan, onBack }: { plan: Plan; onBack: () => void }) {
         </select>
         {zone !== DEVICE_ZONE && <button className="btn" onClick={() => saveZone(DEVICE_ZONE)}>Use this device’s time zone</button>}
       </div>
+      <CalendarSettings />
       {!installed && (
         <div className="field"><div><strong>Install the app</strong><p>On Android, open the Chrome menu and choose Add to Home screen.</p></div></div>
       )}

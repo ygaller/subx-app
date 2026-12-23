@@ -90,7 +90,8 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .set>strong{font-size:2rem;font-weight:700;align-self:center}
 .set ul{list-style:none;margin:0;padding:0}
 .set li:first-child{border-top:0}
-.acts{position:fixed;inset:auto 0 0;background:var(--surface);border-top:1px solid var(--line);padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+.acts{position:fixed;inset:auto 0 0;background:var(--surface);border-top:1px solid var(--line);padding:.75rem 1rem calc(.75rem + env(safe-area-inset-bottom));display:grid;grid-template-columns:auto 1fr 1fr;gap:.5rem}
+.sent{grid-column:1/-1;font-size:.875rem;color:var(--quiet)}
 .btn{min-height:48px;border-radius:10px;border:1px solid var(--edge);background:var(--button);font-weight:500;padding:0 .75rem}
 .btn.main-btn{background:var(--fill);border-color:transparent;background-origin:border-box;color:var(--on-action)}
 .btn:disabled{opacity:.55;cursor:default}
@@ -126,7 +127,7 @@ dialog h2{font-size:1.25rem}
   .detail{padding:2rem 3rem;max-width:46rem;min-height:0}
   .detail .bar .icon{display:none}
   .detail .bar{margin:0;height:auto}
-  .acts{position:static;border:0;padding:1.5rem 0 0;grid-template-columns:repeat(2,auto);justify-content:start}
+  .acts{position:static;border:0;padding:1.5rem 0 0;grid-template-columns:repeat(3,auto);justify-content:start}
   dialog{max-width:26rem;margin:auto;border-radius:16px}
   .notice{bottom:2rem}
 }
@@ -173,4 +174,5 @@ dialog h2{font-size:1.25rem}
   .cell{min-height:112px;padding:.5rem}
   .cell .nm{display:block;font-weight:600;font-size:.9375rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
+.field .nav{gap:.5rem;flex-wrap:wrap}
 .times{display:flex;align-items:center;gap:.5rem}
