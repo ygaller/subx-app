@@ -119,6 +119,7 @@ sub-x  <--hourly / on refresh--  your Worker  --> your D1
 - Each copy lives entirely in that person's own Cloudflare account. There is no shared server, telemetry, or way for one copy to see another.
 - Goal: a "Deploy to Cloudflare" button in the README, with no terminal needed. If it can't create the database and prompt for secrets reliably, fall back to a short command-line guide.
 - Only three values to enter: sub-x email, sub-x password, and an app key. Everything else is generated on first run.
+- Colors are Obsidian (default) or Earth, each in dark and light, chosen per device in Settings.
 - Time zone comes from the first device unlocked and can be changed in Settings; week start (default Sunday) and quiet hours are in Settings.
 - README covers setup, phone installation, updating, changing the password, and removing everything. It says plainly that this is unofficial and may break if sub-x changes.
 

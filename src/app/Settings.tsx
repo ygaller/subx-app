@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Plan } from '../shared/api.ts';
 import { IconButton } from './parts.tsx';
 import { lock, saveSettings } from './store.ts';
-import { getTheme, setTheme, type Theme } from './theme.ts';
+import { getPalette, getTheme, type Palette, setPalette, setTheme, type Theme } from './theme.ts';
 
 const DEVICE_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -22,6 +22,7 @@ function zonesByRegion(current: string): [string, { zone: string; label: string 
 
 export function Settings({ plan, onBack }: { plan: Plan; onBack: () => void }) {
   const [theme, choose] = useState(getTheme);
+  const [palette, choosePalette] = useState(getPalette);
   const zone = plan.settings.timeZone ?? DEVICE_ZONE;
   const regions = useMemo(() => zonesByRegion(zone), [zone]);
   const saveZone = (timeZone: string) => void saveSettings({ timeZone }, 'Time zone saved');
@@ -33,6 +34,12 @@ export function Settings({ plan, onBack }: { plan: Plan; onBack: () => void }) {
         <label htmlFor="theme">Appearance</label>
         <select id="theme" value={theme} onChange={(e) => { const t = e.target.value as Theme; setTheme(t); choose(t); }}>
           <option value="dark">Dark</option><option value="light">Light</option><option value="device">Same as device</option>
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="palette">Colors</label>
+        <select id="palette" value={palette} onChange={(e) => { const p = e.target.value as Palette; setPalette(p); choosePalette(p); }}>
+          <option value="obsidian">Obsidian</option><option value="earth">Earth</option>
         </select>
       </div>
       <div className="field">

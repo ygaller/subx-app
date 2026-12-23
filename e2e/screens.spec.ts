@@ -90,6 +90,27 @@ test('settings', async ({ page }) => {
   await expect(page.locator('.week')).toBeVisible();
 });
 
+for (const theme of ['dark', 'light']) {
+  test(`earth colors, ${theme}`, async ({ page }) => {
+    await show(page, { theme });
+    await expect(page.locator('html')).toHaveAttribute('data-palette', 'obsidian');
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByLabel('Colors').selectOption('earth');
+    await page.reload();
+    await expect(page.getByLabel('Colors')).toHaveValue('earth');
+    await expect(page.locator('html')).toHaveAttribute('data-palette', 'earth');
+    const ground = theme === 'dark' ? '#1A1C21' : '#F2E9D8';
+    await expect(page.locator('meta[name=theme-color]')).toHaveAttribute('content', ground);
+    await expect(page.locator('body')).toHaveCSS('background-color', theme === 'dark' ? 'rgb(26, 28, 33)' : 'rgb(242, 233, 216)');
+    await picture(page, `earth-settings-${theme}`);
+    await page.getByRole('button', { name: 'Back to week' }).click();
+    await picture(page, `earth-week-${theme}`);
+    await page.locator('.row', { hasText: 'Threshold' }).locator('.open').click();
+    await expect(page.locator('.change')).toBeVisible();
+    await picture(page, `earth-changed-${theme}`);
+  });
+}
+
 test('weeks without a plan', async ({ page }) => {
   await show(page);
   await page.getByRole('button', { name: 'Next week' }).click();
