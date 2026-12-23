@@ -1,4 +1,5 @@
 import type { Plan, StateChange } from '../shared/api.ts';
+import { turnOff } from './notifications.ts';
 import { applyQueue } from './queue.ts';
 
 export type Phase = 'loading' | 'locked' | 'not-set-up' | 'ready';
@@ -70,6 +71,8 @@ async function api(method: string, path: string, body?: unknown): Promise<Respon
     return null;
   }
 }
+
+export { api as request };
 
 function forget(phase: 'locked' | 'not-set-up') {
   saved = null;
@@ -153,7 +156,7 @@ export async function markSeen(key: string, at: number) {
   await loadPlan();
 }
 
-export async function saveSettings(change: { weekStart: number } | { timeZone: string }, done: string) {
+export async function saveSettings(change: Partial<Plan['settings']>, done: string) {
   const res = await api('PUT', 'settings', change);
   if (!res) return notify('You’re offline. Try again when you’re connected.');
   if (!res.ok) return notify('That couldn’t be saved. Try again.');
@@ -176,6 +179,8 @@ export async function unlock(key: string): Promise<string> {
 
 export async function lock() {
   await inOrder(sendQueue);
+  // A locked device must not keep showing the plan in notifications.
+  await turnOff().catch(() => {});
   const res = await api('POST', 'lock');
   if (!res) return notify('You need a connection to lock the app');
   queue = [];

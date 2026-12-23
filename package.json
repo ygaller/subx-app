@@ -26,6 +26,7 @@
     "wrangler": "^4.177.0"
   },
   "dependencies": {
+    "@block65/webcrypto-web-push": "^2.0.0",
     "@fontsource-variable/rubik": "^5.3.1",
     "hono": "^5.0.5",
     "react": "^19.3.1",

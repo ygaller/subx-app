@@ -10,7 +10,7 @@ function serviceWorker(): Plugin {
     generateBundle(_options, bundle) {
       const files = Object.keys(bundle).filter((f) =>
         /\.(js|css)$/.test(f) || /rubik-(latin|hebrew)-wght-normal.*\.woff2$/.test(f));
-      const list = ['/', '/manifest.webmanifest', '/icon-192.png', ...files.map((f) => `/${f}`)];
+      const list = ['/', '/manifest.webmanifest', '/icon-192.png', '/badge-96.png', ...files.map((f) => `/${f}`)];
       const version = createHash('sha256').update(list.join()).digest('hex').slice(0, 12);
       this.emitFile({
         type: 'asset',
@@ -30,6 +30,24 @@ self.addEventListener('fetch', (e) => {
   } else {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
   }
+});
+self.addEventListener('push', (e) => {
+  const { title, body, url } = e.data.json();
+  e.waitUntil(self.registration.showNotification(title, { body, dir: 'auto', icon: '/icon-192.png', badge: '/badge-96.png', data: { url } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data.url, location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(async ([open]) => {
+    if (!open) return self.clients.openWindow(url);
+    await open.focus();
+    return open.navigate(url);
+  }));
+});
+self.addEventListener('pushsubscriptionchange', (e) => {
+  if (!e.oldSubscription) return;
+  e.waitUntil(self.registration.pushManager.subscribe(e.oldSubscription.options).then((s) =>
+    fetch('/api/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(s) })));
 });
 `,
       });

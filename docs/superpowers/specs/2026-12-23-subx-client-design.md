@@ -120,6 +120,7 @@ sub-x  <--hourly / on refresh--  your Worker  --> your D1
 - Goal: a "Deploy to Cloudflare" button in the README, with no terminal needed. If it can't create the database and prompt for secrets reliably, fall back to a short command-line guide.
 - Only three values to enter: sub-x email, sub-x password, and an app key. Everything else is generated on first run.
 - A month view sits beside the week: a chart, distance and done or changed mark per day, and the selected day's workout. The three months before the first check are loaded once, without news; those weeks and months show no done count.
+- Alerts are sent only by the hourly check, to each device that turned them on. Changes already seen in the app are skipped. If no device can be reached, the next check tries again. Locking a device turns its alerts off.
 - Colors are Obsidian (default), Earth or Blue, each in dark and light, chosen per device in Settings.
 - Time zone comes from the first device unlocked and can be changed in Settings; week start (default Sunday) and quiet hours are in Settings.
 - README covers setup, phone installation, updating, changing the password, and removing everything. It says plainly that this is unofficial and may break if sub-x changes.

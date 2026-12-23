@@ -42,6 +42,7 @@ const useWide = () => useSyncExternalStore((f) => { wide.addEventListener('chang
 
 export function App() {
   const state = useSyncExternalStore(subscribe, getState);
+  const { plan, phase } = state;
   const { route, go, replace, back } = useRoute();
   const now = useNow();
   const isWide = useWide();
@@ -56,7 +57,21 @@ export function App() {
     if (!isWide) scrollTo(0, showDetail || route === 'settings' ? 0 : listScroll.current);
   }, [route, showDetail, isWide]);
 
-  const { plan, phase } = state;
+  // Notifications link to a week. Show it, then behave like the normal home screen.
+  useEffect(() => {
+    const linked = /^week\/(\d{4}-\d{2}-\d{2})$/.exec(route)?.[1];
+    if (!linked) return;
+    setWeek(linked);
+    replace('');
+  }, [route]);
+
+  // A link to a workout must win over the week that was open before.
+  useEffect(() => {
+    const linked = showDetail && plan?.workouts.find((w) => w.key === route.slice('workout/'.length));
+    if (linked) setWeek(linked.date);
+  }, [route, showDetail]);
+
+
   if (phase === 'locked') return <Unlock />;
   if (phase === 'not-set-up') {
     return <main className="gate"><h1>Setup isn’t finished</h1><p>Add an app key of at least 20 characters in your Cloudflare settings, then reload this page.</p></main>;

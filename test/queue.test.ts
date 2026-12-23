@@ -3,7 +3,7 @@ import { applyQueue } from '../src/app/queue.ts';
 import type { Plan, PlanWorkout } from '../src/shared/api.ts';
 
 const w = (key: string, date: string): PlanWorkout => ({ key, date, name: key, notes: '', steps: [], done: false, movedTo: null, change: null });
-const plan: Plan = { workouts: [w('a', '2026-12-21'), w('b', '2026-12-22')], removed: [], trackedFrom: null, sync: { lastSuccess: 1, error: null, errorSince: null }, settings: { timeZone: 'UTC', weekStart: 0 } };
+const plan: Plan = { workouts: [w('a', '2026-12-21'), w('b', '2026-12-22')], removed: [], trackedFrom: null, sync: { lastSuccess: 1, error: null, errorSince: null }, settings: { timeZone: 'UTC', weekStart: 0, quietFrom: '22:00', quietTo: '07:00' } };
 
 it('shows waiting ticks and moves on top of the saved plan', () => {
   const shown = applyQueue(plan, [{ key: 'a', at: 1, done: true }, { key: 'a', at: 2, movedTo: '2026-12-24' }, { key: 'a', at: 3, done: false }, { key: 'missing', at: 4, done: true }]);

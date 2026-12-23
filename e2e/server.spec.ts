@@ -60,6 +60,27 @@ test('acknowledge a change, refresh, and lock', async ({ browser }) => {
   expect(problems).toEqual([]);
 });
 
+test('a push message becomes a notification', async ({ browser }) => {
+  const { page, problems } = await unlocked(browser);
+  const context = page.context();
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  // The test browser can't show notifications, so record what would be shown.
+  const worker = context.serviceWorkers()[0]!;
+  await worker.evaluate(() => {
+    const scope = self as unknown as { shown: unknown[]; registration: { showNotification: unknown } };
+    scope.shown = [];
+    scope.registration.showNotification = async (title: string, o: { body: string; data: { url: string } }) => { scope.shown.push([title, o.body, o.data.url]); };
+  });
+  const cdp = await context.newCDPSession(page);
+  const registrationId = new Promise<string>((resolve) => cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => registrations[0] && resolve(registrations[0].registrationId)));
+  await cdp.send('ServiceWorker.enable');
+  const data = JSON.stringify({ title: 'Your coach changed Wednesday 23', body: 'קל', url: '/#workout%2Fzone' });
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(page.url()).origin, registrationId: await registrationId, data });
+  const shown = () => worker.evaluate(() => (self as unknown as { shown: unknown[] }).shown);
+  await expect.poll(shown).toEqual([['Your coach changed Wednesday 23', 'קל', '/#workout%2Fzone']]);
+  expect(problems).toEqual([]);
+});
+
 test('a wrong key is explained', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('App key').fill('wrong');

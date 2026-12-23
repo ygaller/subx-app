@@ -140,8 +140,20 @@ describe('ticks and moves', () => {
 it('saves settings', async () => {
   const cookie = await session();
   expect((await call('PUT', '/api/settings', { cookie, body: { weekStart: 1, timeZone: 'Europe/Paris' } })).status).toBe(200);
-  expect((await plan(cookie)).settings).toEqual({ weekStart: 1, timeZone: 'Europe/Paris' });
+  expect((await plan(cookie)).settings).toEqual({ weekStart: 1, timeZone: 'Europe/Paris', quietFrom: '22:00', quietTo: '07:00' });
+  expect((await call('PUT', '/api/settings', { cookie, body: { quietFrom: '23:30' } })).status).toBe(200);
+  expect((await plan(cookie)).settings).toMatchObject({ weekStart: 1, quietFrom: '23:30', quietTo: '07:00' });
+  expect((await call('PUT', '/api/settings', { cookie, body: { quietTo: '25:00' } })).status).toBe(400);
   expect((await call('PUT', '/api/settings', { cookie, body: { weekStart: 9 } })).status).toBe(400);
+});
+
+it('keeps notification routes private and never returns the private key', async () => {
+  expect((await call('GET', '/api/push')).status).toBe(401);
+  expect((await call('POST', '/api/push', { body: {} })).status).toBe(401);
+  const cookie = await session();
+  expect(Object.keys(await (await call('GET', '/api/push', { cookie })).json())).toEqual(['publicKey']);
+  expect((await call('POST', '/api/push', { cookie, body: { endpoint: 'https://push.example.com' } })).status).toBe(400);
+  expect(await (await call('POST', '/api/push/test', { cookie, body: { endpoint: 'https://push.example.com/unknown' } })).json()).toEqual({ sent: false });
 });
 
 it('says when the sub-x login is missing', async () => {

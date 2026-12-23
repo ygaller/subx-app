@@ -4,6 +4,7 @@ import type { Plan, PlanWorkout, Snapshot } from '../shared/api.ts';
 import { addDays, localDate, weekStart } from '../shared/dates.ts';
 import type { WorkoutContent } from '../shared/plan.ts';
 import { COOKIE, COOKIE_OPTIONS, createSession, isUsableKey, isValidSession, tryKey } from './auth.ts';
+import { deliver, pushKeys, removeSubscription, saveSubscription } from './push.ts';
 import { syncPlan, type SyncEnv } from './sync.ts';
 
 export interface AppEnv extends SyncEnv {
@@ -110,20 +111,41 @@ app.post('/api/seen', async (c) => {
 });
 
 app.put('/api/settings', async (c) => {
-  const { weekStart: day, timeZone } = await readBody(c);
-  if ((day !== undefined && ![0, 1, 6].includes(day as number)) || (timeZone !== undefined && !isTimeZone(timeZone))) {
+  const { weekStart: day, timeZone, quietFrom, quietTo } = await readBody(c);
+  const badTime = (v: unknown) => v !== undefined && !(typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v));
+  if (badTime(quietFrom) || badTime(quietTo) || (day !== undefined && ![0, 1, 6].includes(day as number)) || (timeZone !== undefined && !isTimeZone(timeZone))) {
     return c.json({ error: 'invalid' }, 400);
   }
-  await c.env.DB.prepare('UPDATE settings SET week_start = COALESCE(?, week_start), time_zone = COALESCE(?, time_zone)')
-    .bind((day as number | undefined) ?? null, (timeZone as string | undefined) ?? null).run();
+  await c.env.DB.prepare('UPDATE settings SET week_start = COALESCE(?, week_start), time_zone = COALESCE(?, time_zone), quiet_from = COALESCE(?, quiet_from), quiet_to = COALESCE(?, quiet_to)')
+    .bind(...[day, timeZone, quietFrom, quietTo].map((v) => v ?? null)).run();
   return c.json({ ok: true });
+});
+
+app.get('/api/push', async (c) => c.json({ publicKey: (await pushKeys(c.env.DB)).publicKey }));
+
+app.post('/api/push', async (c) =>
+  (await saveSubscription(c.env.DB, await readBody(c))) ? c.json({ ok: true }) : c.json({ error: 'invalid' }, 400));
+
+app.delete('/api/push', async (c) => {
+  const { endpoint } = await readBody(c);
+  if (typeof endpoint !== 'string') return c.json({ error: 'invalid' }, 400);
+  await removeSubscription(c.env.DB, endpoint);
+  return c.json({ ok: true });
+});
+
+app.post('/api/push/test', async (c) => {
+  const { endpoint } = await readBody(c);
+  if (typeof endpoint !== 'string') return c.json({ error: 'invalid' }, 400);
+  const alert = { title: 'Notifications work', body: 'You’ll get one like this when your coach changes the plan.', url: '/' };
+  const { accepted } = await deliver(c.env.DB, alert, { fetcher: (input, init) => fetch(input, init), endpoint });
+  return c.json({ sent: accepted > 0 });
 });
 
 app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404));
 
 interface WorkoutRow { key: string; date: string; content: string; done: number | null; moved_to: string | null }
 interface ChangeRow { key: string; kind: string; before: string | null; detected_at: number }
-interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null }
+interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null; quiet_from: string; quiet_to: string }
 
 async function readPlan(DB: D1Database): Promise<Plan> {
   const since = addDays(localDate(new Date(), 'UTC'), -HISTORY_DAYS);
@@ -131,7 +153,7 @@ async function readPlan(DB: D1Database): Promise<Plan> {
     DB.prepare(`SELECT w.key, w.date, w.content, u.done, u.moved_to FROM workouts w LEFT JOIN user_state u USING (key)
       WHERE w.removed = 0 AND w.date >= ? ORDER BY w.date`).bind(since),
     DB.prepare('SELECT key, kind, before, detected_at FROM changes WHERE seen_at IS NULL ORDER BY id'),
-    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from FROM sync_state JOIN settings USING (id)'),
+    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from, quiet_from, quiet_to FROM sync_state JOIN settings USING (id)'),
   ]) as [D1Result<WorkoutRow>, D1Result<ChangeRow>, D1Result<StateRow>];
 
   const news = new Map<string, ChangeRow[]>();
@@ -165,7 +187,7 @@ async function readPlan(DB: D1Database): Promise<Plan> {
     removed,
     trackedFrom: s.tracked_from,
     sync: { lastSuccess: s.last_success, error: s.error, errorSince: s.error_since },
-    settings: { timeZone: s.time_zone, weekStart: s.week_start },
+    settings: { timeZone: s.time_zone, weekStart: s.week_start, quietFrom: s.quiet_from, quietTo: s.quiet_to },
   };
 }
 

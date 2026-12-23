@@ -116,6 +116,42 @@ for (const palette of ['earth', 'blue'] as const) {
   }
 }
 
+test('turn notifications on, test them, change quiet hours and turn them off', async ({ page }) => {
+  // The real notification service isn't available in tests, so the browser's side is replaced.
+  await page.addInitScript(() => {
+    let on: object | null = null;
+    const subscription = { endpoint: 'https://push.example.com/1', toJSON: () => ({ endpoint: 'https://push.example.com/1', keys: {} }), unsubscribe: async () => { on = null; return true; } };
+    const registration = { pushManager: { getSubscription: async () => on, subscribe: async () => (on = subscription) } };
+    Object.defineProperty(navigator, 'serviceWorker', { value: { ready: Promise.resolve(registration), getRegistration: async () => registration, register: async () => registration } });
+    Object.defineProperty(window, 'Notification', { value: { permission: 'default', requestPermission: async () => 'granted' } });
+    Object.defineProperty(window, 'PushManager', { value: class {} });
+  });
+  const calls: string[] = [];
+  await page.route(/\/api\/push/, (r) => { calls.push(`${r.request().method()} ${new URL(r.request().url()).pathname}`); return r.fulfill({ json: { publicKey: 'x', sent: true } }); });
+  await show(page, { path: '/#settings' });
+  const toggle = page.getByLabel('Plan change notifications');
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await page.getByRole('button', { name: 'Send a test notification' }).click();
+  await expect(page.getByRole('status')).toHaveText('Test notification sent');
+  await picture(page, 'alerts');
+  const saved = page.waitForRequest((r) => r.method() === 'PUT');
+  await page.getByLabel('Quiet from').fill('23:00');
+  await page.getByLabel('Quiet until').focus();
+  expect((await saved).postDataJSON()).toEqual({ quietFrom: '23:00' });
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  expect(calls).toEqual(['GET /api/push', 'POST /api/push', 'POST /api/push/test', 'DELETE /api/push']);
+});
+
+test('a notification opens its week or workout', async ({ page }) => {
+  await show(page, { path: `/#week%2F${plan.workouts[0]!.date}` });
+  await expect(page.locator('.week')).toContainText('Autumn');
+  await page.evaluate(() => { location.hash = '#workout%2Fzone'; });
+  await expect(page.locator('.pane-detail').getByRole('heading', { name: 'Zones' })).toBeVisible();
+});
+
 test('weeks without a plan', async ({ page }) => {
   await show(page);
   await page.getByRole('button', { name: 'Next week' }).click();

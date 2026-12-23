@@ -173,3 +173,4 @@ dialog h2{font-size:1.25rem}
   .cell{min-height:112px;padding:.5rem}
   .cell .nm{display:block;font-weight:600;font-size:.9375rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
+.times{display:flex;align-items:center;gap:.5rem}
