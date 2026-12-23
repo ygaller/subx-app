@@ -33,7 +33,31 @@ Your coach publishes your weekly running plan on sub-x. Its site is dated, hard 
 - Steps: `WorkoutStep` or `WorkoutRepeatStep` (`repeatValue`, nested `steps`); intensity WARMUP / INTERVAL / RECOVERY / COOLDOWN; duration DISTANCE / TIME / OPEN (until lap press); target PACE / HEART_RATE / OPEN; optional `runnerPace` in seconds or text.
 - Only sub-x's own origins pass CORS, so a server must make the calls.
 
-**Not yet confirmed:** no signed-in response has been seen. Milestone 2 settles the real shapes before anything depends on them. The API is undocumented and can change.
+### Confirmed from a signed-in session (2026-12-23)
+
+- **Read endpoint:** use `getWorkouts` with a date range. It returns the same records and `_id`s as the weekly endpoint, already includes `runnerPace`, and carries no profile data. The weekly endpoint also returns name, email, phone number and more, so sync must not use it.
+- **Envelope:** `{ message, status, success, severity, hasValue, value }`; the data is in `value`.
+- **Dates:** `dateObject` is midnight in the athlete's time zone, written in UTC. In Israel in winter, a Monday workout is stored as Sunday 22:00Z. Convert with the configured time zone; never cut the date from the string.
+- **Values:** `durationValue` is a string. `targetValue` is `"EASY"` or a number of seconds relative to the athlete's base pace. `runnerPace` is `"EASY"` or seconds per km.
+- **Quirk:** some cool-downs have target `"EASY"` with a numeric `runnerPace`. The target wins: show "Easy".
+- **Names** can be Hebrew, have stray leading spaces, or be shorthand such as `400/200`. The summary line must come from the steps.
+- **Notes** are often empty. Screens must look complete without one.
+- **Structure:** a workout can have several different repeat blocks, or several plain steps at rising paces. Warm-ups can be timed, so totals are approximate ("about 9 km").
+- **Activities:** `getSummaries` returns Garmin runs with distance, duration, pace and heart rate. Automatic tick suggestions are possible later.
+
+### Effort shown in the charts
+
+- Bar height follows pace continuously, so a gradual progression is visible.
+- Color: easy for `"EASY"`, zones 1-2, or 20 s/km or more slower than base pace; hard for zones 4-5 or more than 10 s/km faster; steady otherwise.
+- Base pace is derived as `runnerPace - targetValue` from any numeric step. If none exists, numeric paces are shown as steady.
+
+### Access risk
+
+On 2026-12-23 the backend briefly answered plain requests with a Cloudflare bot check (429), then returned to normal (401 without a token). Therefore:
+
+- Before building sync, confirm that a deployed Worker gets the normal 401.
+- Recognize a bot check, wait at least an hour, keep the saved plan, and tell the user. Never disguise the client or try to pass the check.
+- Not seen yet: heart rate targets, open-ended steps, a non-empty note, and the Garmin sync response.
 
 ## Approach
 

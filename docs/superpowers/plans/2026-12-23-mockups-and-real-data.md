@@ -36,11 +36,16 @@
 
 ### Task 2: Real data sample
 
-**Files:** Create `scripts/sample-subx.ts`, `scripts/redact.ts`, `test/redact.test.ts`, `package.json`, `tsconfig.json`. Modify `.github/workflows/ci.yml` to run tests.
+- [x] Read the plan and its data format in the user's own signed-in browser session. This replaced the planned sample script, so no password was needed.
+- [x] Record the findings in the spec, with no real workouts or personal data.
 
-**Interfaces:** Produces `redact(value: unknown): unknown`, replacing values under identity, email and token keys at any depth and leaving workout fields unchanged.
+### Task 3: Confirm a Worker can reach sub-x
 
-- [ ] Write a failing test: `redact({userEmail:'a@example.com', workout:{workoutName:'Easy', steps:[]}})` equals `{userEmail:'[redacted]', workout:{workoutName:'Easy', steps:[]}}`; confirm it fails, implement, confirm it passes.
-- [ ] Write the script: hidden password prompt, Firebase sign-in, then read-only calls to `workout/getWorkouts`, `workout/runnersWeeklyWorkoutPlan` and `activity/getSummaries`; save redacted responses to `samples/`. It never calls `workout/garminSync`.
-- [ ] The user runs it. Record field names, units, date handling, pace format and the chosen read endpoint in the spec, with no real values.
-- [ ] If the data contradicts the design or mockups, stop and ask. Otherwise write the next plan.
+**Files:** Create `package.json`, `wrangler.jsonc`, `src/worker/index.ts`, `src/worker/subx/access.ts`, `test/access.test.ts`.
+
+**Interfaces:** Produces `classifyAccess(res: Response): 'ok' | 'signed-out' | 'bot-check' | 'unavailable'`.
+
+- [ ] Test first: 200 is `ok`; 401 is `signed-out`; any status with header `cf-mitigated: challenge` is `bot-check`; 429 without it and 5xx are `unavailable`.
+- [ ] The user signs in to Cloudflare with `npx wrangler login`.
+- [ ] Deploy a Worker that makes one request without credentials per hour and stores only the classification. Expected: `signed-out`.
+- [ ] If it reports `bot-check`, stop and discuss asking sub-x for access. Otherwise write the plan for sync, app, alerts, Garmin, calendar and sharing.
