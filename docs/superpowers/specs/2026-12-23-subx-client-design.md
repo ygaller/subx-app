@@ -17,6 +17,7 @@ Your coach publishes your weekly running plan on sub-x. Its site is dated, hard 
 - **Language:** English interface; coach text exactly as written, including Hebrew.
 - **Hosting:** your existing free Cloudflare account.
 - **Mockups first:** no real UI is built until you approve the screens.
+- **Look:** the approved screens in `docs/mockups/`, using the Obsidian colors (near-black, orange to amber, gold for changes, green for done). Starts in dark; light and "same as device" are in Settings. Font: Rubik, which supports Hebrew.
 - **Repo:** public. Each trainee installs their own copy; no central data.
 
 **Not included:** editing the coach's plan, reporting ticks to the coach, shared accounts, app stores, direct Garmin access.

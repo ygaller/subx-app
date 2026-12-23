@@ -30,9 +30,9 @@
 
 **Files:** Create `docs/mockups/app.html` (screens) and `docs/mockups/index.html` (phone and desktop viewer).
 
-- [ ] Build week, workout, changed workout, move day, settings, empty week, offline and sign-in problem states.
-- [ ] Check at 390 px and 1280 px, light and dark: no horizontal overflow, no console errors, Hebrew and paces in order.
-- [ ] Open a pull request and get the user's approval of the look. **Gate: do not continue without it.**
+- [x] Build week, workout, changed workout, move day, settings, empty week, offline and sign-in problem states.
+- [x] Check at 390 px and 1280 px, light and dark: no horizontal overflow, no console errors, Hebrew and paces in order.
+- [x] Open a pull request and get the user's approval of the look. **Gate: do not continue without it.**
 
 ### Task 2: Real data sample
 
