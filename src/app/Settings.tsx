@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Plan } from '../shared/api.ts';
 import { IconButton } from './parts.tsx';
 import { lock, saveSettings } from './store.ts';
-import { getPalette, getTheme, type Palette, setPalette, setTheme, type Theme } from './theme.ts';
+import { getPalette, getTheme, type Palette, PALETTES, setPalette, setTheme, type Theme } from './theme.ts';
 
 const DEVICE_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -39,7 +39,7 @@ export function Settings({ plan, onBack }: { plan: Plan; onBack: () => void }) {
       <div className="field">
         <label htmlFor="palette">Colors</label>
         <select id="palette" value={palette} onChange={(e) => { const p = e.target.value as Palette; setPalette(p); choosePalette(p); }}>
-          <option value="obsidian">Obsidian</option><option value="earth">Earth</option>
+          {Object.entries(PALETTES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
       </div>
       <div className="field">

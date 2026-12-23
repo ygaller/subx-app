@@ -1,11 +1,15 @@
 export type Theme = 'dark' | 'light' | 'device';
-export type Palette = 'obsidian' | 'earth';
+export const PALETTES = { obsidian: 'Obsidian', earth: 'Earth', blue: 'Blue' };
+export type Palette = keyof typeof PALETTES;
 const THEME = 'theme';
 const PALETTE = 'palette';
 const light = matchMedia('(prefers-color-scheme: light)');
 
 export const getTheme = (): Theme => (localStorage.getItem(THEME) as Theme | null) ?? 'dark';
-export const getPalette = (): Palette => (localStorage.getItem(PALETTE) === 'earth' ? 'earth' : 'obsidian');
+export function getPalette(): Palette {
+  const saved = localStorage.getItem(PALETTE);
+  return saved && Object.hasOwn(PALETTES, saved) ? (saved as Palette) : 'obsidian';
+}
 
 export function applyTheme() {
   const choice = getTheme();
