@@ -64,7 +64,14 @@ test('open, tick, move and go back', async ({ page, isMobile }) => {
   await detail.getByRole('button', { name: 'Move day' }).click();
   await picture(page, 'move');
   await page.getByRole('dialog').getByRole('button', { name: /^Friday/ }).click();
-  await expect(detail).toContainText('coach planned Thursday');
+  await expect(detail).toContainText('Coach planned Thursday');
+  await picture(page, 'moved');
+  await detail.getByRole('button', { name: 'Restore coach’s day' }).click();
+  await expect(detail).not.toContainText('Coach planned');
+  await expect(detail.locator('.bar')).toContainText('Thursday');
+  await expect(page.getByRole('status')).toHaveText('Back on Thursday, the coach’s day');
+  await detail.getByRole('button', { name: 'Move day' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Friday/ }).click();
   if (isMobile) {
     await page.goBack();
     await expect(page.locator('.week')).toBeVisible();

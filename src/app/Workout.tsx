@@ -91,8 +91,14 @@ export function Workout({ w, plan, now, from, offline, sending, onBack }: { w: P
     <article className="detail">
       <div className="bar">
         <IconButton icon="prev" label={`Back to ${from}`} onClick={onBack} />
-        <span>{weekday(day)} {dayNumber(day)}{w.movedTo && `, coach planned ${weekday(w.date)}`}</span>
+        <span>{weekday(day)} {dayNumber(day)}</span>
       </div>
+      {w.movedTo && (
+        <div className="restore">
+          <span>Coach planned {weekday(w.date)}</span>
+          <button className="btn" onClick={() => { moveTo(w.key, null); notify(`Back on ${weekday(w.date)}, the coach’s day`); }}>Restore coach’s day</button>
+        </div>
+      )}
       <h2 dir="auto">{w.name || 'Workout'}</h2>
       <p className="sum"><Mixed text={summarize(w.steps)} /></p>
       {total && w.steps.length > 1 && <p className="sum">{total}</p>}
