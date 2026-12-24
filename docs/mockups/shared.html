@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mockup viewer</title>
+<style>
+body{margin:0;font:1rem/1.5 system-ui,sans-serif;background:#e6d9d3;color:#3b1726}
+header{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;align-items:center;padding:1rem 1.5rem;background:#fff}
+h1{font-size:1.125rem;margin:0}
+select{font:inherit;min-height:40px;margin-inline-start:.5rem}
+.frames{display:flex;gap:2rem;padding:1.5rem;align-items:flex-start;overflow:auto}
+figure{margin:0;flex:none}figcaption{margin-bottom:.5rem}
+iframe{border:0;display:block;border-radius:12px;height:800px;background:#fff}
+.phone{width:390px}.desk{width:1200px}
+</style>
+</head>
+<body>
+<header><h1>Shared app mockup</h1>
+<label>Screen<select id="screen">
+<option value="view=signin">Sign in</option>
+<option value="view=wrong">Wrong password</option>
+<option value="view=ended">Session ended</option>
+<option value="view=settings">Settings</option>
+<option value="view=delete">Delete my data</option>
+<option value="view=privacy">What this app stores</option>
+<option value="view=notes">Notifications</option></select></label>
+<label>Theme<select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+<span>Nothing here is connected. Any password works; an empty one shows the error.</span></header>
+<div class="frames"><figure><figcaption>Phone</figcaption><iframe class="phone" title="Phone mockup"></iframe></figure><figure><figcaption>Computer</figcaption><iframe class="desk" title="Computer mockup"></iframe></figure></div>
+<script>
+const load=()=>document.querySelectorAll('iframe').forEach(f=>f.src=`shared-app.html?${screen_.value}&theme=${theme.value}`);
+const screen_=document.getElementById('screen'),theme=document.getElementById('theme');
+screen_.onchange=theme.onchange=load;load();
+</script>
+</body>
+</html>
