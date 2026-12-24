@@ -29,7 +29,12 @@ CREATE TABLE settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   time_zone TEXT,
   week_start INTEGER NOT NULL DEFAULT 0,
-  calendar_token TEXT
+  calendar_token TEXT,
+  checks TEXT NOT NULL DEFAULT '3',
+  -- The time zone's current offset and when it ends. Looking it up is slow.
+  zone_clock TEXT,
+  next_wake INTEGER,
+  last_used INTEGER NOT NULL DEFAULT 0
 );
 INSERT INTO settings (id) VALUES (1);
 CREATE TABLE sync_state (
@@ -43,6 +48,10 @@ CREATE TABLE sync_state (
   tracked_from TEXT
 );
 INSERT INTO sync_state (id) VALUES (1);
+CREATE TABLE push_devices (
+  endpoint TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE garmin_sends (
   key TEXT PRIMARY KEY,
   sending_since INTEGER NOT NULL DEFAULT 0,

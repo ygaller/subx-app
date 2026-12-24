@@ -20,7 +20,7 @@ async function runner(request: APIRequestContext, { ready = true } = {}) {
 }
 const ROUTES: [string, string, unknown?][] = [
   ['GET', '/api/plan'], ['POST', '/api/start', { timeZone: 'Asia/Jerusalem' }], ['POST', '/api/refresh'], ['POST', '/api/state', {}], ['POST', '/api/seen', {}],
-  ['PUT', '/api/settings', {}], ['POST', '/api/garmin', {}], ['POST', '/api/calendar', {}], ['DELETE', '/api/data'], ['GET', '/api/anything'],
+  ['PUT', '/api/settings', {}], ['POST', '/api/garmin', {}], ['POST', '/api/calendar', {}], ['GET', '/api/push'], ['POST', '/api/push', {}], ['DELETE', '/api/push', {}], ['POST', '/api/push/test', {}], ['DELETE', '/api/data'], ['GET', '/api/anything'],
 ];
 
 test('each runner sees and changes only their own data', async ({ request }) => {
@@ -147,4 +147,51 @@ test('a change by the coach is found, shown and acknowledged', async ({ request 
   expect(changed[0]!.change!.before!.steps[0]).toMatchObject({ duration: { meters: 4000 } });
   await a.call('POST', '/api/seen', { key: changed[0]!.key, at: changed[0]!.change!.at });
   expect((await a.plan()).workouts.filter((w) => w.change)).toEqual([]);
+});
+
+test('wake-ups go only to the runner’s own devices, say nothing, and stop when asked', async ({ request }) => {
+  const [a, b] = await Promise.all([runner(request), runner(request)]);
+  const link = async (r: typeof a) => ((await (await r.call('POST', '/api/calendar', {})).json()) as { path: string }).path.slice(10, -4);
+  const [ofA, ofB] = [await link(a), await link(b)];
+  const state = async (l: string, action = 'dump') => (await (await request.get(`/test/${action}?calendar=${l}`)).json()) as { dump: string; due: number };
+  const address = (r: typeof a, end: string) => `https://fcm.googleapis.com/fcm/send/${r.name}/${end}`;
+  const wakes = async (r: typeof a) => ((await (await request.get('/test/wakes')).json()) as { to: string; body: unknown; headers: Record<string, string> }[]).filter((w) => w.to.includes(r.name));
+
+  for (const bad of ['https://example.com/x', 'http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.example.com/x', `https://x${'@'}fcm.googleapis.com/x`, 'https://localhost/x', 5]) {
+    expect((await a.call('POST', '/api/push', { endpoint: bad })).status()).toBe(400);
+  }
+  for (const end of ['one', 'gone']) expect((await a.call('POST', '/api/push', { endpoint: address(a, end) })).status()).toBe(200);
+  await b.call('POST', '/api/push', { endpoint: address(b, 'one') });
+  // Planned for one of the coming check times, not six months away.
+  expect((await state(ofA)).due - Date.now()).toBeLessThan(13 * 3_600_000);
+
+  // B can't wake A's device.
+  expect(await (await b.call('POST', '/api/push/test', { endpoint: address(a, 'one') })).json()).toEqual({ sent: false });
+  await b.call('DELETE', '/api/push', { endpoint: address(a, 'one') });
+
+  const { due } = await state(ofA, 'wake');
+  expect(due).toBeGreaterThan(Date.now());
+  const sent = await wakes(a);
+  expect(sent.map((w) => w.to).sort()).toEqual([address(a, 'gone'), address(a, 'one')]);
+  expect(sent.map((w) => w.body)).toEqual([null, null]);
+  expect(sent[0]!.headers.authorization).toMatch(/^vapid t=[\w.-]+, k=[\w-]+$/);
+  expect(JSON.stringify(sent)).not.toContain('Bearer');
+  expect(await wakes(b)).toEqual([]);
+  // The dead address is forgotten, and an alarm that comes early wakes nobody.
+  await state(ofA, 'alarm');
+  await state(ofA, 'wake');
+  expect((await wakes(a)).slice(2).map((w) => w.to)).toEqual([address(a, 'one')]);
+
+  await a.call('DELETE', '/api/push', { endpoint: address(a, 'one') });
+  expect(Math.round(((await state(ofA)).due - Date.now()) / 86_400_000)).toBe(183);
+  await state(ofA, 'wake');
+  expect(await wakes(a)).toHaveLength(3);
+});
+
+test('new data survives an alarm right after signing in', async ({ request }) => {
+  const a = await runner(request, { ready: false });
+  await a.call('POST', '/api/start', { timeZone: 'Asia/Jerusalem' });
+  const { path } = (await (await a.call('POST', '/api/calendar', {})).json()) as { path: string };
+  await request.get(`/test/alarm?calendar=${path.slice(10, -4)}`);
+  expect((await a.call('GET', '/api/plan')).status()).toBe(200);
 });

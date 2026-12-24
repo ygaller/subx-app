@@ -71,6 +71,10 @@ export async function signIn(email: string, password: string, prepare: (token: s
   remember(d.idToken!, d.expiresIn!);
 }
 
+/** What the background checks remember. Signing out removes it together with the session. */
+export const getMemory = <T>() => store<T | undefined>('readonly', (s) => s.get('checks'));
+export const saveMemory = (memory: object) => store('readwrite', (s) => s.put(memory, 'checks'));
+
 export const isSignedIn = async () => Boolean(await load());
 
 let renewing: Promise<string> | null = null;

@@ -18,11 +18,16 @@ function planOf(runner: string) {
 }
 
 const garminSends: string[] = [];
+const wakes: unknown[] = [];
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   if (url.includes('/service_accounts/')) return Response.json({ keys: [publicKey] });
   if (url === 'https://www.sub.cx/') return new Response('/static/js/main.abc.js');
   if (url.endsWith('/main.abc.js')) return new Response(`"${'AI' + 'za' + 'x'.repeat(35)}"`);
+  if (url.startsWith('https://fcm.googleapis.com/')) {
+    wakes.push({ to: url, method: init!.method, body: init!.body ?? null, headers: Object.fromEntries(new Headers(init!.headers)) });
+    return new Response(null, { status: url.endsWith('/gone') ? 410 : 201 });
+  }
   const token = new Headers(init?.headers).get('authorization')!.slice(7);
   const { sub } = JSON.parse(atob(token.split('.')[1]!.replaceAll('-', '+').replaceAll('_', '/'))) as { sub: string };
   if (url.includes('/workout/getWorkouts')) return Response.json(planOf(sub));
@@ -42,7 +47,17 @@ export class Runner extends RealRunner {
     return JSON.stringify(tables.map(({ name }) => [name, sql.exec(`SELECT * FROM "${name}"`).toArray()]));
   }
   due() { return this.ctx.storage.getAlarm(); }
-  expire() { return this.alarm(); }
+  expire() {
+    this.ctx.storage.sql.exec('UPDATE settings SET last_used = last_used - ?', 184 * 86_400_000);
+    return this.alarm();
+  }
+  /** An alarm that nothing is due for. */
+  ring() { return this.alarm(); }
+  /** As if the planned time of the next wake-up had come. */
+  wakeUp() {
+    this.ctx.storage.sql.exec('UPDATE settings SET next_wake = 1 WHERE next_wake IS NOT NULL');
+    return this.alarm();
+  }
   /** As if the last check was long ago. */
   rewind() { this.ctx.storage.sql.exec('UPDATE sync_state SET last_attempt = 0'); }
 }
@@ -56,6 +71,7 @@ export default {
     if (!pathname.startsWith('/test/')) return server.fetch(request as never, env as never, ctx as never);
     const directory = env.DIRECTORY.get(env.DIRECTORY.idFromName('directory'));
     if (pathname === '/test/sends') return Response.json(garminSends);
+    if (pathname === '/test/wakes') return Response.json(wakes);
     if (pathname === '/test/directory') return new Response(await directory.dump());
     // Found the way the server finds it, from the calendar link.
     const link = searchParams.get('calendar')!;
@@ -63,6 +79,8 @@ export default {
     if (!id) return new Response('none');
     const runner = env.RUNNER.get(env.RUNNER.idFromString(id));
     if (pathname === '/test/expire') await runner.expire();
+    if (pathname === '/test/wake') await runner.wakeUp();
+    if (pathname === '/test/alarm') await runner.ring();
     if (pathname === '/test/rewind') await runner.rewind();
     return Response.json({ dump: await runner.dump(), due: await runner.due() });
   },

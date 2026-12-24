@@ -1,4 +1,5 @@
 import type { WorkoutContent } from './plan.ts';
+import type { Checks } from './schedule.ts';
 
 export type Snapshot = WorkoutContent & { date: string };
 
@@ -19,7 +20,7 @@ export interface Plan {
   /** First day covered by regular checks. Earlier workouts were loaded as history. */
   trackedFrom: string | null;
   sync: { lastSuccess: number | null; error: string | null; errorSince: number | null };
-  settings: { timeZone: string | null; weekStart: number };
+  settings: { timeZone: string | null; weekStart: number; checks: Checks };
 }
 
 /** One tick or move. `at` decides which one wins, separately for each field. */

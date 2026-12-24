@@ -121,8 +121,17 @@ describe('ticks and moves', () => {
 });
 
 it('saves settings', async () => {
-  expect((await call('PUT', '/api/settings', { body: { weekStart: 1, timeZone: 'Europe/Paris' } })).status).toBe(200);
+  expect((await call('PUT', '/api/settings', { body: { weekStart: 1, timeZone: 'Europe/Paris', checks: 'h' } })).status).toBe(200);
+  expect((await call('PUT', '/api/settings', { body: { checks: '2' } })).status).toBe(400);
   expect((await call('PUT', '/api/settings', { body: { weekStart: 9 } })).status).toBe(400);
   expect((await call('PUT', '/api/settings', { body: { timeZone: 'Mars/Base' } })).status).toBe(400);
-  expect((await plan()).settings).toEqual({ weekStart: 1, timeZone: 'Europe/Paris' });
+  expect((await plan()).settings).toEqual({ weekStart: 1, timeZone: 'Europe/Paris', checks: 'h' });
+});
+
+it('keeps at most ten devices, the newest ones', async () => {
+  for (let i = 0; i < 12; i++) expect((await call('POST', '/api/push', { body: { endpoint: `https://fcm.googleapis.com/${i}` } })).status).toBe(200);
+  const { results } = await env.DB.prepare('SELECT endpoint FROM push_devices').all<{ endpoint: string }>();
+  expect(results).toHaveLength(10);
+  expect(results.map((r) => r.endpoint)).toContain('https://fcm.googleapis.com/11');
+  expect(results.map((r) => r.endpoint)).not.toContain('https://fcm.googleapis.com/0');
 });

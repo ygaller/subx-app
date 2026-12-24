@@ -1,4 +1,4 @@
-import { type Browser, expect, type Page, test } from '@playwright/test';
+import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { mint } from './keys.ts';
 
 const row = (page: Page, name: string) => page.locator('.row', { hasText: name });
@@ -8,9 +8,20 @@ const PASSWORD = 'invented-PASSWORD-1';
 let count = 0;
 const newName = () => `browser-${test.info().workerIndex}-${Date.now()}-${count++}`;
 
+const allowPush = (context: BrowserContext) => context.addInitScript(() => {
+  let on: object | null = null;
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/browser';
+  if (!('PushManager' in window)) return;
+  PushManager.prototype.getSubscription = async () => on as PushSubscription | null;
+  PushManager.prototype.subscribe = async () => (on = { endpoint, unsubscribe: async () => { on = null; return true; } }) as PushSubscription;
+  Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+  Notification.requestPermission = async () => 'granted';
+});
+
 /** A device with a stand-in for Google. Every request to our own server is recorded. */
 async function device(browser: Browser) {
   const context = await browser.newContext();
+  await allowPush(context);
   const page = await context.newPage();
   const google = { ended: false, renewals: 0 };
   const own: string[] = [];
@@ -156,4 +167,59 @@ test('deleting data signs out every device', async ({ browser }) => {
   await other.page.reload();
   await expect(other.page.getByRole('status')).toContainText('Your data was deleted');
   expect([...problems, ...other.problems]).toEqual([]);
+});
+
+test('a wake-up checks the plan by itself and keeps one notification', async ({ browser }) => {
+  const { page, context, google, own, problems } = await signedIn(browser);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByLabel('Plan change notifications').click();
+  await expect(page.getByRole('status')).toHaveText('Notifications are on');
+
+  // The test browser can't show notifications, so keep them in a list with the same rules.
+  const worker = context.serviceWorkers()[0]!;
+  await worker.evaluate(() => {
+    const scope = self as unknown as { log: unknown[]; open: { title: string; body: string; data: unknown }[]; registration: Record<string, unknown> };
+    scope.log = [];
+    scope.open = [];
+    scope.registration.showNotification = async (title: string, o: { body: string; silent: boolean; data: unknown }) => {
+      scope.open = [{ title, body: o.body, data: o.data }];
+      scope.log.push([title, o.body, o.silent ? 'silent' : 'sound']);
+    };
+    scope.registration.getNotifications = async () => scope.open;
+  });
+  const cdp = await context.newCDPSession(page);
+  const registrationId = new Promise<string>((resolve) => cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => registrations[0] && resolve(registrations[0].registrationId)));
+  await cdp.send('ServiceWorker.enable');
+  const log = () => worker.evaluate(() => (self as unknown as { log: string[][] }).log);
+  const wake = async () => {
+    const before = (await log()).length;
+    await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(page.url()).origin, registrationId: await registrationId, data: '' });
+    await expect.poll(async () => { const l = await log(); return l.length > before && l.at(-1)![0] !== 'Checking your plan'; }).toBe(true);
+    return (await log()).at(-1)!;
+  };
+
+  expect(await wake()).toEqual([expect.stringMatching(/^Plan checked \d\d:\d\d$/), 'No changes', 'silent']);
+
+  await page.getByRole('button', { name: 'Send a test notification' }).click();
+  await expect(page.getByRole('status')).toContainText('Test sent');
+  expect(await wake()).toEqual(['Notifications work', expect.any(String), 'sound']);
+
+  // The coach changes a workout.
+  await page.goto('/');
+  const plan = await page.evaluate(() => JSON.parse(localStorage.getItem('plan-v1')!) as { workouts: { name: string; change: unknown; steps: unknown; date: string; notes: string }[] });
+  await context.route('**/api/plan', async (r) => {
+    const w = plan.workouts.find((x) => x.name === 'Threshold')!;
+    w.change = { at: Date.now() + 1000, before: { date: w.date, name: 'Hills', notes: w.notes, steps: w.steps } };
+    await r.fulfill({ json: plan });
+  });
+  // The test flag lasts five minutes, but real news wins.
+  const news = await wake();
+  expect([news[0], news[2]]).toEqual([expect.stringMatching(/^Your coach changed /), 'sound']);
+
+  google.ended = true;
+  await context.route('**/api/refresh', (r) => r.fulfill({ status: 401, json: { error: 'signed-out' } }));
+  expect(await wake()).toEqual(['Sign in to keep checking your plan', expect.any(String), 'sound']);
+  for (const secret of [PASSWORD, 'RENEWAL-']) expect(own.join('\n')).not.toContain(secret);
+  expect(problems).toEqual([]);
 });

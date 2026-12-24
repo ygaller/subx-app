@@ -5,7 +5,7 @@ import { MIGRATIONS } from '../src/worker/schema.ts';
 
 /** What the routes get from a runner's object, on a test database. */
 export const testEnv = (DB: D1Database, over: Partial<AppEnv> = {}): AppEnv => ({
-  DB, token: 'token', exists: () => true, create: () => {}, erase: async () => {}, paused: async () => false, pause: async () => {}, listCalendar: async () => {}, ...over,
+  DB, token: 'token', exists: () => true, create: () => {}, erase: async () => {}, paused: async () => false, pause: async () => {}, pushKey: async () => 'key', wake: async () => true, reschedule: async () => {}, listCalendar: async () => {}, ...over,
 });
 
 /** A real local database with the same SQL as a runner's. Call `reset` before each test. */

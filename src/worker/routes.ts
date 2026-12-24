@@ -2,8 +2,10 @@ import { Hono, type Context } from 'hono';
 import type { Plan, PlanWorkout, Snapshot } from '../shared/api.ts';
 import { addDays, utcDate, weekStart } from '../shared/dates.ts';
 import type { WorkoutContent } from '../shared/plan.ts';
+import { type Checks, isChecks } from '../shared/schedule.ts';
 import { buildCalendar, calendarToken, isCalendarToken } from './calendar.ts';
 import { sendToGarmin, sentJson } from './garmin.ts';
+import { isPushAddress } from './push.ts';
 import { syncPlan, type SyncEnv } from './sync.ts';
 
 export interface AppEnv extends SyncEnv {
@@ -14,10 +16,16 @@ export interface AppEnv extends SyncEnv {
   /** sub-x showed a bot check recently, to anyone. */
   paused(): Promise<boolean>;
   pause(): Promise<void>;
+  pushKey(): Promise<string>;
+  /** Wakes one device now. */
+  wake(endpoint: string): Promise<boolean>;
+  /** Works out the next wake-up again. */
+  reschedule(): Promise<void>;
   listCalendar(current: string, previous: string | null): Promise<void>;
 }
 
 const HISTORY_DAYS = 26 * 7;
+const MAX_DEVICES = 10;
 
 export const app = new Hono<{ Bindings: AppEnv }>();
 
@@ -144,18 +152,47 @@ app.post('/api/seen', async (c) => {
 });
 
 app.put('/api/settings', async (c) => {
-  const { weekStart: day, timeZone } = await readBody(c);
-  if ((day !== undefined && ![0, 1, 6].includes(day as number)) || (timeZone !== undefined && !isTimeZone(timeZone))) return c.json({ error: 'invalid' }, 400);
-  await c.env.DB.prepare('UPDATE settings SET week_start = COALESCE(?, week_start), time_zone = COALESCE(?, time_zone)')
-    .bind((day as number | undefined) ?? null, timeZone ?? null).run();
+  const { weekStart: day, timeZone, checks } = await readBody(c);
+  if ((checks !== undefined && !isChecks(checks)) || (day !== undefined && ![0, 1, 6].includes(day as number)) || (timeZone !== undefined && !isTimeZone(timeZone))) return c.json({ error: 'invalid' }, 400);
+  await c.env.DB.prepare('UPDATE settings SET week_start = COALESCE(?, week_start), time_zone = COALESCE(?, time_zone), checks = COALESCE(?, checks)')
+    .bind((day as number | undefined) ?? null, timeZone ?? null, checks ?? null).run();
+  await c.env.reschedule();
   return c.json({ ok: true });
+});
+
+app.get('/api/push', async (c) => c.json({ publicKey: await c.env.pushKey() }));
+
+app.post('/api/push', async (c) => {
+  const { endpoint } = await readBody(c);
+  if (!isPushAddress(endpoint)) return c.json({ error: 'invalid' }, 400);
+  const { DB } = c.env;
+  await DB.batch([
+    DB.prepare('INSERT OR REPLACE INTO push_devices (endpoint, created_at) VALUES (?, ?)').bind(endpoint, Date.now()),
+    DB.prepare('DELETE FROM push_devices WHERE endpoint NOT IN (SELECT endpoint FROM push_devices ORDER BY created_at DESC, rowid DESC LIMIT ?)').bind(MAX_DEVICES),
+  ]);
+  await c.env.reschedule();
+  return c.json({ ok: true });
+});
+
+app.delete('/api/push', async (c) => {
+  const { endpoint } = await readBody(c);
+  if (typeof endpoint !== 'string') return c.json({ error: 'invalid' }, 400);
+  await c.env.DB.prepare('DELETE FROM push_devices WHERE endpoint = ?').bind(endpoint).run();
+  await c.env.reschedule();
+  return c.json({ ok: true });
+});
+
+app.post('/api/push/test', async (c) => {
+  const { endpoint } = await readBody(c);
+  const known = typeof endpoint === 'string' && (await c.env.DB.prepare('SELECT 1 FROM push_devices WHERE endpoint = ?').bind(endpoint).first());
+  return c.json({ sent: Boolean(known) && (await c.env.wake(endpoint as string)) });
 });
 
 app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404));
 
 interface WorkoutRow { key: string; date: string; content: string; done: number | null; moved_to: string | null; result: 'sent' | 'unknown' | null; sent_at: number | null; sent: string | null }
 interface ChangeRow { key: string; kind: string; before: string | null; detected_at: number }
-interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null }
+interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null; checks: Checks }
 
 export async function readPlan(DB: D1Database): Promise<Plan> {
   const since = addDays(utcDate(Date.now()), -HISTORY_DAYS);
@@ -164,7 +201,7 @@ export async function readPlan(DB: D1Database): Promise<Plan> {
       FROM workouts w LEFT JOIN user_state u USING (key) LEFT JOIN garmin_sends g USING (key)
       WHERE w.removed = 0 AND w.date >= ? ORDER BY w.date`).bind(since),
     DB.prepare('SELECT key, kind, before, detected_at FROM changes WHERE seen_at IS NULL ORDER BY id'),
-    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from FROM sync_state JOIN settings USING (id)'),
+    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from, checks FROM sync_state JOIN settings USING (id)'),
   ]) as [D1Result<WorkoutRow>, D1Result<ChangeRow>, D1Result<StateRow>];
 
   const news = new Map<string, ChangeRow[]>();
@@ -199,7 +236,7 @@ export async function readPlan(DB: D1Database): Promise<Plan> {
     removed,
     trackedFrom: s.tracked_from,
     sync: { lastSuccess: s.last_success, error: s.error, errorSince: s.error_since },
-    settings: { timeZone: s.time_zone, weekStart: s.week_start },
+    settings: { timeZone: s.time_zone, weekStart: s.week_start, checks: s.checks },
   };
 }
 

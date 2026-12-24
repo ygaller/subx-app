@@ -36,5 +36,5 @@ export const plan: Plan = {
   removed: [{ key: 'gone', at: Date.now() - 60_000, date: addDays(sunday, 5), name: 'Hills' }],
   sync: { lastSuccess: Date.now() - 120_000, error: null, errorSince: null },
   trackedFrom: addDays(sunday, -7),
-  settings: { timeZone: TIME_ZONE, weekStart: 0 },
+  settings: { timeZone: TIME_ZONE, weekStart: 0, checks: '3' },
 };

@@ -1,6 +1,8 @@
 import type { Plan, StateChange } from '../shared/api.ts';
 import { applyQueue } from './queue.ts';
-import { endSession, getToken, isSignedIn, SessionError, signIn } from './session.ts';
+import { silence, turnOff } from './notifications.ts';
+import { send, signedRequest } from './request.ts';
+import { endSession, isSignedIn, SessionError, signIn } from './session.ts';
 
 export type Phase = 'loading' | 'signed-out' | 'ready';
 
@@ -58,20 +60,13 @@ export function notify(notice: string) {
   noticeTimer = window.setTimeout(() => update({ notice: '' }), 4000);
 }
 
-const send = (token: string, method: string, path: string, body?: unknown) => fetch(`/api/${path}`, {
-  method,
-  headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-  body: body === undefined ? undefined : JSON.stringify(body),
-});
-
 const ENDED = 'Your session ended, which happens when your sub-x password changes. Sign in again to update your plan. Your ticks are safe.';
 const DELETED = 'Your data was deleted from this app.';
 
 /** Null means there was no connection, or nobody is signed in any more. */
 async function api(method: string, path: string, body?: unknown): Promise<Response | null> {
   try {
-    let res = await send(await getToken(), method, path, body);
-    if (res.status === 401) res = await send(await getToken(true), method, path, body);
+    const res = await signedRequest(method, path, body);
     if (state.offline) update({ offline: false });
     if (res.status === 401) await leave(ENDED);
     // Deleted here or on another device.
@@ -96,6 +91,8 @@ function dropQueue() {
 
 /** Shows the sign-in screen and removes the saved plan. Changes still waiting are kept for the same account. */
 async function leave(told: string) {
+  // A signed-out device must not keep showing the plan in notifications.
+  await silence().catch(() => {});
   await endSession();
   saved = null;
   localStorage.removeItem(PLAN);
@@ -245,6 +242,7 @@ export async function signOut() {
   await inOrder(sendQueue);
   if (state.phase === 'signed-out') return;
   if (queue.length) return notify('You have changes that aren’t saved yet. Connect to the internet, then sign out.');
+  await turnOff().catch(() => {});
   localStorage.removeItem(ACCOUNT);
   await leave('');
 }

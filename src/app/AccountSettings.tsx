@@ -24,7 +24,7 @@ export function AccountSettings({ onPrivacy }: { onPrivacy: () => void }) {
         <button className="btn" onClick={onPrivacy}>Read more</button>
       </div>
       <div className="field">
-        <div><strong>Sign out</strong><p>Removes the saved plan from this device. Your ticks and moved days are kept for when you sign in again.</p></div>
+        <div><strong>Sign out</strong><p>Removes the saved plan and turns off notifications on this device. Your ticks and moved days are kept for when you sign in again.</p></div>
         <button className="btn" disabled={busy} onClick={() => void run(signOut)}>Sign out</button>
       </div>
       <div className="field">

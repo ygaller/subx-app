@@ -246,3 +246,32 @@ test('long names and notes wrap', async ({ page }) => {
   await show(page, { data: { ...plan, workouts: plan.workouts.map((w) => ({ ...w, name: long, notes: `${long} ${'x'.repeat(200)}` })) }, path: '/#workout%2Fzone' });
   await expect(page.locator('.pane-detail').getByRole('button', { name: 'Done', exact: true })).toBeVisible();
 });
+
+test('notification settings', async ({ page }) => {
+  await page.addInitScript(() => {
+    let on: object | null = null;
+    const subscription = { endpoint: 'https://fcm.googleapis.com/1', unsubscribe: async () => { on = null; return true; } };
+    const registration = { getNotifications: async () => [], pushManager: { getSubscription: async () => on, subscribe: async () => (on = subscription) } };
+    Object.defineProperty(navigator, 'serviceWorker', { value: { ready: Promise.resolve(registration), getRegistration: async () => registration, register: async () => registration } });
+    Object.defineProperty(window, 'Notification', { value: { permission: 'default', requestPermission: async () => 'granted' } });
+    Object.defineProperty(window, 'PushManager', { value: class {} });
+  });
+  const calls: string[] = [];
+  await page.route(/\/api\/push/, (r) => { calls.push(`${r.request().method()} ${new URL(r.request().url()).pathname}`); return r.fulfill({ json: { publicKey: 'x', sent: true } }); });
+  await show(page, { path: '/#settings' });
+  const toggle = page.getByLabel('Plan change notifications');
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByLabel('Check for changes')).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByText('At 07:00, 10:00, 13:00, 16:00 and 19:00. Never at night.')).toBeVisible();
+  await page.getByRole('button', { name: 'Send a test notification' }).click();
+  await expect(page.getByRole('status')).toContainText('Test sent');
+  await picture(page, 'alerts');
+  const saved = page.waitForRequest((r) => r.method() === 'PUT');
+  await page.getByLabel('Check for changes').selectOption('h');
+  expect((await saved).postDataJSON()).toEqual({ checks: 'h' });
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  expect(calls).toEqual(['GET /api/push', 'POST /api/push', 'POST /api/push/test', 'DELETE /api/push']);
+});

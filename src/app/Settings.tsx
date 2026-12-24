@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Plan } from '../shared/api.ts';
+import { AlertSettings } from './AlertSettings.tsx';
 import { AccountSettings } from './AccountSettings.tsx';
 import { CalendarSettings } from './CalendarSettings.tsx';
 import { IconButton } from './parts.tsx';
@@ -32,6 +33,7 @@ export function Settings({ plan, onBack, onPrivacy }: { plan: Plan; onBack: () =
   return (
     <main className="settings">
       <div className="bar"><IconButton icon="prev" label="Back to week" onClick={onBack} /><h1>Settings</h1></div>
+      <AlertSettings plan={plan} />
       <h2 className="group">Display</h2>
       <div className="field">
         <label htmlFor="theme">Appearance</label>
