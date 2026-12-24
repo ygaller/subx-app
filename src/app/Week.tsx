@@ -3,6 +3,7 @@ import { addDays, weekStart } from '../shared/dates.ts';
 import { dayNumber, estimate, findBasePace, summarize, weekday, weekLabel } from '../shared/format.ts';
 import { Header } from './Header.tsx';
 import { Icon, Mixed, Profile } from './parts.tsx';
+import { Countdown } from './Races.tsx';
 import { type AppState, markSeen, setDone } from './store.ts';
 
 export const dayOf = (w: PlanWorkout) => w.movedTo ?? w.date;
@@ -34,20 +35,22 @@ function Row({ w, today, scale, basePace, selected, onOpen }: { w: PlanWorkout; 
   );
 }
 
-export function Week({ state, first, today, now, selected, onWeek, onOpen, onMonth, onSettings }: {
+export function Week({ state, first, today, now, selected, onWeek, onOpen, onMonth, onRaces, onSettings }: {
   state: AppState; first: string; today: string; now: number; selected?: string;
-  onWeek: (first: string) => void; onOpen: (key: string) => void; onMonth: () => void; onSettings: () => void;
+  onWeek: (first: string) => void; onOpen: (key: string) => void; onMonth: () => void; onRaces: () => void; onSettings: () => void;
 }) {
   const plan = state.plan!;
   const workouts = inWeek(plan, first);
   const removed = plan.removed.filter((r) => weekStart(r.date, plan.settings.weekStart) === first);
+  const races = plan.races.filter((r) => weekStart(r.date, plan.settings.weekStart) === first);
+  const planned = workouts.length > 0 || removed.length > 0;
   const left = workouts.filter((w) => !w.done).length;
   const basePace = findBasePace(plan.workouts);
   const scale = Math.max(1, ...workouts.map((w) => estimate(w.steps, basePace).meters));
   const dates = plan.workouts.map((w) => w.date);
   const current = weekStart(today, plan.settings.weekStart);
   const earliest = weekStart([current, ...dates].sort()[0]!, plan.settings.weekStart);
-  const latest = weekStart([addDays(current, 7), ...dates].sort().at(-1)!, plan.settings.weekStart);
+  const latest = weekStart([addDays(current, 7), ...dates, ...plan.races.map((r) => r.date)].sort().at(-1)!, plan.settings.weekStart);
   const last = addDays(first, 6);
   // Weeks from before the app was in use were never ticked.
   const tracked = !plan.trackedFrom || last >= plan.trackedFrom;
@@ -61,13 +64,21 @@ export function Week({ state, first, today, now, selected, onWeek, onOpen, onMon
         onPrev={first > earliest ? () => onWeek(addDays(first, -7)) : undefined}
         onNext={first < latest ? () => onWeek(addDays(first, 7)) : undefined}
         onCurrent={first === current ? undefined : () => onWeek(current)}
-        onView={onMonth} onSettings={onSettings} />
-      {workouts.length || removed.length ? (
+        onView={onMonth} onRaces={onRaces} onSettings={onSettings} />
+      <Countdown plan={plan} first={first} today={today} onRaces={onRaces} />
+      {(planned || races.length > 0) && (
         <ul className="week">
           {Array.from({ length: 7 }, (_, i) => addDays(first, i)).map((day) => {
             const rows = workouts.filter((w) => dayOf(w) === day);
             const gone = removed.filter((r) => r.date === day);
+            const racing = races.filter((r) => r.date === day);
             return [
+              ...racing.map((r) => (
+                <li key={r.id} className="off race">
+                  <span>{weekday(day, 'short')}</span><span>{dayNumber(day)}</span><Icon name="flag" />
+                  <button className="plain grow" onClick={onRaces}><bdi>{r.name}</bdi>{r.distance && <span className="sum"> {r.distance} km</span>}</button>
+                </li>
+              )),
               ...rows.map((w) => <Row key={w.key} w={w} today={today} scale={scale} basePace={basePace} selected={w.key === selected} onOpen={() => onOpen(w.key)} />),
               ...gone.map((r) => (
                 <li key={r.key} className="off gone">
@@ -76,11 +87,12 @@ export function Week({ state, first, today, now, selected, onWeek, onOpen, onMon
                   <button className="btn small" onClick={() => void markSeen(r.key, r.at)}>Got it</button>
                 </li>
               )),
-              !rows.length && !gone.length && <li key={day} className="off"><span>{weekday(day, 'short')}</span><span>{dayNumber(day)}</span><span>Rest</span></li>,
+              planned && !rows.length && !gone.length && !racing.length && <li key={day} className="off"><span>{weekday(day, 'short')}</span><span>{dayNumber(day)}</span><span>Rest</span></li>,
             ];
           })}
         </ul>
-      ) : (
+      )}
+      {!planned && (
         <div className="none">
           {last < today
             ? <h2>No workouts this week</h2>

@@ -13,9 +13,9 @@ function Banner({ state, now }: { state: AppState; now: number }) {
 }
 
 /** Shared by the week and the month. Without `onPrev` or `onNext` there is nothing more in that direction. */
-export function Header({ state, now, title, count, unit, view, onPrev, onNext, onCurrent, onView, onSettings }: {
+export function Header({ state, now, title, count, unit, view, onPrev, onNext, onCurrent, onView, onRaces, onSettings }: {
   state: AppState; now: number; title: string; count: string; unit: 'week' | 'month'; view: 'week' | 'month';
-  onPrev?: () => void; onNext?: () => void; onCurrent?: () => void; onView: () => void; onSettings: () => void;
+  onPrev?: () => void; onNext?: () => void; onCurrent?: () => void; onView: () => void; onRaces: () => void; onSettings: () => void;
 }) {
   const { lastSuccess } = state.plan!.sync;
   const go = (to: 'week' | 'month') => () => { if (to !== view) onView(); };
@@ -41,7 +41,10 @@ export function Header({ state, now, title, count, unit, view, onPrev, onNext, o
             <IconButton icon="settings" label="Settings" onClick={onSettings} />
           </span>
         </div>
-        <p className="updated">{state.refreshing ? 'Checking sub-x…' : lastSuccess ? `Updated ${ago(lastSuccess, now)}` : 'Not updated yet'}</p>
+        <div className="foot">
+          <p className="updated">{state.refreshing ? 'Checking sub-x…' : lastSuccess ? `Updated ${ago(lastSuccess, now)}` : 'Not updated yet'}</p>
+          <button className="plain text" onClick={onRaces}>Races</button>
+        </div>
       </header>
       <Banner state={state} now={now} />
     </>

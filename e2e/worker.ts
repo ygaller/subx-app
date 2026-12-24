@@ -19,6 +19,7 @@ function planOf(runner: string) {
 
 const garminSends: string[] = [];
 const wakes: unknown[] = [];
+const raceRequests: string[] = [];
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   if (url.includes('/service_accounts/')) return Response.json({ keys: [publicKey] });
@@ -27,6 +28,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (url.startsWith('https://fcm.googleapis.com/')) {
     wakes.push({ to: url, method: init!.method, body: init!.body ?? null, headers: Object.fromEntries(new Headers(init!.headers)) });
     return new Response(null, { status: url.endsWith('/gone') ? 410 : 201 });
+  }
+  if (url.startsWith('https://runpanel.co.il/') || url.startsWith('https://rundida.com/')) {
+    raceRequests.push(JSON.stringify([url, init?.method ?? 'GET', Object.fromEntries(new Headers(init?.headers)), init?.body ?? null]));
+    const line = (i: number) => `<h2>Month</h2><p><strong>${String(i + 1).padStart(2, '0')}/06/88 – </strong><a href="https://race.example.com/${i}">מרוץ בדיקה ${'א'.repeat(i + 1)}</a> &#8211; 5, 10 ק&quot;מ.</p>`;
+    return Response.json(url.includes('runpanel')
+      ? [{ content: { rendered: Array.from({ length: 12 }, (_, i) => line(i)).join('') } }]
+      : { active: Array.from({ length: 45 }, (_, i) => ({ name: { en: `2088 Invented ${i} Marathon - Jun 19` }, date: '2088-06-19T07:00:00-05:00', city: 'Town', country: 'US', url: 'https://rundida.com/marathon/x/' })) });
   }
   const token = new Headers(init?.headers).get('authorization')!.slice(7);
   const { sub } = JSON.parse(atob(token.split('.')[1]!.replaceAll('-', '+').replaceAll('_', '/'))) as { sub: string };
@@ -72,6 +80,7 @@ export default {
     const directory = env.DIRECTORY.get(env.DIRECTORY.idFromName('directory'));
     if (pathname === '/test/sends') return Response.json(garminSends);
     if (pathname === '/test/wakes') return Response.json(wakes);
+    if (pathname === '/test/race-requests') return Response.json(raceRequests);
     if (pathname === '/test/directory') return new Response(await directory.dump());
     // Found the way the server finds it, from the calendar link.
     const link = searchParams.get('calendar')!;

@@ -153,6 +153,12 @@ export function weekLabel(first: string, last: string): string {
     : `${formatDate(first, { day: 'numeric', month: 'long' })} – ${end}`;
 }
 
+/** "Fri 26 Feb 2027". Given today, the year is left out unless the date is more than ten months away. */
+export function raceDate(date: string, today?: string): string {
+  const near = today && date >= today && Date.parse(date) - Date.parse(today) < 300 * DAY;
+  return `${weekday(date, 'short')} ${formatDate(date, { day: 'numeric', month: 'short', ...(near ? {} : { year: 'numeric' }) })}`;
+}
+
 export const monthLabel = (month: string, today: string) =>
   formatDate(month, { month: 'long', ...(month.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) });
 
