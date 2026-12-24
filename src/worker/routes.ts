@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { Plan, PlanWorkout, Snapshot } from '../shared/api.ts';
-import { addDays, localDate, weekStart } from '../shared/dates.ts';
+import { addDays, utcDate, weekStart } from '../shared/dates.ts';
 import type { WorkoutContent } from '../shared/plan.ts';
 import { COOKIE, COOKIE_OPTIONS, createSession, isUsableKey, isValidSession, tryKey } from './auth.ts';
 import { buildCalendar, calendarPath, isCalendarToken } from './calendar.ts';
@@ -172,7 +172,7 @@ interface ChangeRow { key: string; kind: string; before: string | null; detected
 interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null; quiet_from: string; quiet_to: string }
 
 export async function readPlan(DB: D1Database): Promise<Plan> {
-  const since = addDays(localDate(new Date(), 'UTC'), -HISTORY_DAYS);
+  const since = addDays(utcDate(Date.now()), -HISTORY_DAYS);
   const [workouts, changes, state] = await DB.batch([
     DB.prepare(`SELECT w.key, w.date, w.content, u.done, u.moved_to, g.result, g.sent_at, g.content AS sent
       FROM workouts w LEFT JOIN user_state u USING (key) LEFT JOIN garmin_sends g USING (key)

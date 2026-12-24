@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readPlan } from '../src/worker/routes.ts';
 import { syncPlan, type SyncEnv } from '../src/worker/sync.ts';
 import { useDatabase } from './db.ts';
 import { envelope, rawWorkout } from './fixtures.ts';
@@ -44,6 +45,20 @@ describe('syncPlan', () => {
     expect(await sync()).toBe('synced');
     expect(await live()).toEqual(['a', 'b']);
     expect(await changes()).toEqual([]);
+  });
+
+  // Loading the time zone rules takes longer than Cloudflare's free plan allows for a whole check.
+  it('never loads the time zone rules in a check', async () => {
+    const zones = vi.spyOn(Intl, 'DateTimeFormat');
+    try {
+      expect(await sync()).toBe('synced');
+      returns(mon('a', 'Hard'), thu('b'));
+      expect(await sync(1)).toBe('synced');
+      await readPlan(env.DB);
+      expect(zones).not.toHaveBeenCalled();
+    } finally {
+      zones.mockRestore();
+    }
   });
 
   it('loads the three months before once, without news', async () => {

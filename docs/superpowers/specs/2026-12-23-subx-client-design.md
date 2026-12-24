@@ -120,6 +120,7 @@ sub-x  <--hourly / on refresh--  your Worker  --> your D1
 - Goal: a "Deploy to Cloudflare" button in the README, with no terminal needed. If it can't create the database and prompt for secrets reliably, fall back to a short command-line guide.
 - Only three values to enter: sub-x email, sub-x password, and an app key. Everything else is generated on first run.
 - A month view sits beside the week: a chart, distance and done or changed mark per day, and the selected day's workout. The three months before the first check are loaded once, without news; those weeks and months show no done count.
+- Loading time zone rules takes about 14 ms, more than the free plan's 10 ms. Checks and plan requests therefore use UTC dates, and the user's offset is saved until its next daylight saving change.
 - Alerts are sent only by the hourly check, to each device that turned them on. Changes already seen in the app are skipped. If no device can be reached, the next check tries again. Locking a device turns its alerts off.
 - Garmin: if the plan on sub-x differs from what the app shows, nothing is sent and the app refreshes first.
 - The calendar link holds a random token. It works without the app key, only shows workouts, and can be replaced in Settings.

@@ -139,7 +139,11 @@ const DAY = 86_400_000;
 const formatDate = (date: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 
-export const weekday = (date: string, style: 'long' | 'short' = 'long') => formatDate(date, { weekday: style });
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export function weekday(date: string, style: 'long' | 'short' = 'long'): string {
+  const name = WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
+  return style === 'long' ? name : name.slice(0, 3);
+}
 export const dayNumber = (date: string) => Number(date.slice(8));
 
 export function weekLabel(first: string, last: string): string {

@@ -7,6 +7,9 @@ export function localDate(instant: Date, timeZone: string): string {
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
+/** Unlike `localDate`, this doesn't load the time zone rules, so the server can use it in every check. */
+export const utcDate = (time: number) => new Date(time).toISOString().slice(0, 10);
+
 /**
  * sub-x stores a workout as midnight in the coach's time zone, written in UTC. The nearest UTC midnight
  * gives its date without knowing that zone, so the user's own time zone can change freely.

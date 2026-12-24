@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Snapshot } from '../src/shared/api.ts';
+import { lookUpZone } from '../src/shared/zone.ts';
 import { composeAlert, isQuiet, type News, sendAlerts } from '../src/worker/alerts.ts';
 import { pushKeys, saveSubscription } from '../src/worker/push.ts';
 import { useDatabase } from './db.ts';
@@ -50,7 +51,7 @@ describe('alert text', () => {
 });
 
 describe('quiet hours', () => {
-  const at = (iso: string, from = '22:00', to = '07:00') => isQuiet(Date.parse(iso), 'Asia/Jerusalem', from, to);
+  const at = (iso: string, from = '22:00', to = '07:00') => isQuiet(Date.parse(iso), lookUpZone('Asia/Jerusalem', Date.parse(iso)).offset, from, to);
   it('covers the night in winter and summer time', () => {
     expect(at('2026-12-23T19:59:00Z')).toBe(false);
     expect(at('2026-12-23T20:00:00Z')).toBe(true);
@@ -63,6 +64,22 @@ describe('quiet hours', () => {
     expect(at('2026-12-23T11:00:00Z', '12:00', '14:00')).toBe(true);
     expect(at('2026-12-23T13:00:00Z', '12:00', '14:00')).toBe(false);
     expect(at('2026-12-23T22:00:00Z', '00:00', '00:00')).toBe(false);
+  });
+});
+
+describe('time zone lookup', () => {
+  const HOUR = 3_600_000;
+  it('ends exactly when daylight saving time starts or ends', () => {
+    const winter = lookUpZone('Asia/Jerusalem', Date.parse('2026-12-23T10:00:30Z'));
+    expect([winter.offset / HOUR, new Date(winter.until).toISOString()]).toEqual([2, '2027-03-26T00:00:00.000Z']);
+    const summer = lookUpZone('Asia/Jerusalem', winter.until);
+    expect([summer.offset / HOUR, new Date(summer.until).toISOString()]).toEqual([3, '2027-10-30T23:00:00.000Z']);
+  });
+  it('handles zones without daylight saving time and with half hours', () => {
+    const now = Date.parse('2026-12-23T10:00:00Z');
+    const { offset, until } = lookUpZone('Asia/Kolkata', now);
+    expect(offset / HOUR).toBe(5.5);
+    expect(until - now).toBe(364 * 24 * HOUR);
   });
 });
 
@@ -115,6 +132,28 @@ describe('sending', () => {
     expect(sent).toHaveLength(0);
     await send(NIGHT + 8 * 3_600_000);
     expect(sent).toHaveLength(1);
+  });
+  it('looks up the time zone once, and again only when it changes', async () => {
+    const zones = vi.spyOn(Intl, 'DateTimeFormat');
+    try {
+      await subscribe();
+      await send();
+      expect(zones).not.toHaveBeenCalled();
+      await change();
+      await send(NIGHT);
+      expect(zones).toHaveBeenCalledTimes(1);
+      await send(NIGHT + 3_600_000);
+      await send(NIGHT + 8 * 3_600_000);
+      expect(sent).toHaveLength(1);
+      expect(zones).toHaveBeenCalledTimes(1);
+      await DB.prepare("UPDATE settings SET time_zone = 'America/New_York'").run();
+      await change('b');
+      await send(NIGHT + 9 * 3_600_000);
+      expect(sent).toHaveLength(1);
+      expect(zones).toHaveBeenCalledTimes(2);
+    } finally {
+      zones.mockRestore();
+    }
   });
   it('does not announce what was found before alerts were on, or already seen', async () => {
     await change('old');

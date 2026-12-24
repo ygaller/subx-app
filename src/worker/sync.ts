@@ -1,4 +1,4 @@
-import { addDays, addMonths, localDate, weekStart } from '../shared/dates.ts';
+import { addDays, addMonths, utcDate, weekStart } from '../shared/dates.ts';
 import type { Workout, WorkoutContent } from '../shared/plan.ts';
 import { diffPlan, type StoredWorkout } from './diff.ts';
 import { type ErrorKind, findApiKey, getWorkouts, signIn, SubxError } from './subx/client.ts';
@@ -43,7 +43,8 @@ export async function syncPlan(
   try {
     const state = (await DB.prepare('SELECT last_success, api_key, empty_weeks, tracked_from FROM sync_state').first<State>())!;
     const token = await signInWithKey(DB, fetcher, state.api_key, email, password);
-    const from = addDays(weekStart(localDate(new Date(now), settings.time_zone), settings.week_start), -7);
+    // The date in UTC is close enough: the range has whole weeks to spare on both sides.
+    const from = addDays(weekStart(utcDate(now), settings.week_start), -7);
     const to = addDays(from, 7 * 7);
     const fetched = await fetchRange(fetcher, token, from, to);
     await save(DB, fetched, { from, to, now, weekStartDay: settings.week_start, state });
