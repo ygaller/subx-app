@@ -33,7 +33,7 @@ export function AlertSettings({ plan }: { plan: Plan }) {
           <p id="alerts-help">
             {alerts === 'blocked' ? 'Blocked for this app. Allow notifications in your browser or phone settings, then come back.'
               : alerts === 'unsupported' ? 'This browser can’t show notifications.'
-              : 'On this device. Your phone checks sub-x and keeps one notification up to date. It makes a sound only when your plan changes.'}
+              : 'On this device. Your phone checks sub-x and notifies you only when your plan changes. A quiet “Checking your plan” can appear for a moment.'}
           </p>
         </div>
         <input id="alerts" type="checkbox" aria-describedby="alerts-help" checked={alerts === 'on'} disabled={busy || !alerts || alerts === 'blocked' || alerts === 'unsupported'} onChange={() => void toggle()} />

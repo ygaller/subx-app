@@ -51,8 +51,8 @@ function today(plan: Plan, day: string): string {
   return planned.length ? 'Today’s workout is done' : 'Nothing planned today';
 }
 
-/** Decides what the one notification says after a check. */
-export function afterCheck(plan: Plan, memory: Memory, shown: Shown | null, now: number): { notice: Notice; memory: Memory } {
+/** Decides what the one notification says after a check. Without unopened news there is none. */
+export function afterCheck(plan: Plan, memory: Memory, shown: Shown | null, now: number): { notice: Notice | null; memory: Memory } {
   const timeZone = plan.settings.timeZone ?? memory.timeZone;
   const day = localDate(new Date(now), timeZone);
   const morning = day !== memory.day;
@@ -62,19 +62,13 @@ export function afterCheck(plan: Plan, memory: Memory, shown: Shown | null, now:
   // Changes that were announced but never opened are announced again together with new ones.
   const since = shown ? Math.min(shown.since, memory.announced) : memory.announced;
   const alert = composeAlert(newsAfter(plan, since).news);
-  if (alert) {
-    const body = morning ? `${alert.body}\n${today(plan, day)}` : alert.body;
-    return { notice: { ...alert, body, sound: composeAlert(fresh.news) !== null, since }, memory: next };
-  }
-  const notice = morning
-    ? { title: today(plan, day), body: 'Plan checked, no changes' }
-    : { title: `Plan checked ${clock(now, timeZone)}`, body: 'No changes' };
-  return { notice: { ...notice, url: '/', sound: false }, memory: next };
+  if (!alert) return { notice: null, memory: next };
+  const body = morning ? `${alert.body}\n${today(plan, day)}` : alert.body;
+  return { notice: { ...alert, body, sound: composeAlert(fresh.news) !== null, since }, memory: next };
 }
 
-export function afterFailure(memory: Memory, shown: Shown | null, now: number, botCheck: boolean): Notice {
-  // Unopened news matters more than a failed check.
-  if (shown) return { ...shown, sound: false };
+/** The answer to "Send a test notification" when sub-x couldn't be checked. */
+export function afterFailure(memory: Memory, now: number, botCheck: boolean): Notice {
   const time = clock(now, memory.timeZone);
   return {
     title: `Couldn’t check your plan at ${time}`,
