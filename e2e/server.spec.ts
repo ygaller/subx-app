@@ -223,3 +223,25 @@ test('a wake-up checks the plan by itself and keeps one notification', async ({ 
   for (const secret of [PASSWORD, 'RENEWAL-']) expect(own.join('\n')).not.toContain(secret);
   expect(problems).toEqual([]);
 });
+
+test('a forgotten tab can’t bring one person’s plan to the next', async ({ browser }) => {
+  const { page, context, signIn, name } = await signedIn(browser);
+  const forgotten = await context.newPage();
+  await forgotten.goto('/');
+  await row(forgotten, 'Zones').waitFor();
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByLabel('Email').waitFor();
+  const next = newName();
+  await signIn(next);
+  await row(page, 'Zones').waitFor();
+
+  // Someone returns to the old tab, which still held the first person's plan and token.
+  await forgotten.bringToFront();
+  await forgotten.evaluate(() => dispatchEvent(new Event('online')));
+  await forgotten.waitForTimeout(1500);
+  const plan = () => page.evaluate(() => localStorage.getItem('plan-v1') ?? '');
+  expect(await plan()).toContain(next);
+  expect(await plan()).not.toContain(name);
+});

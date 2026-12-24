@@ -58,8 +58,8 @@ async function signInKey(): Promise<string> {
   return ((await res.json()) as { key: string }).key;
 }
 
-let token: { value: string; until: number } | null = null;
-const remember = (value: string, seconds: string) => { token = { value, until: Date.now() + Number(seconds) * 1000 - EARLY }; };
+let token: { account: string; value: string; until: number } | null = null;
+const remember = (account: string, value: string, seconds: string) => { token = { account, value, until: Date.now() + Number(seconds) * 1000 - EARLY }; };
 
 /** `prepare` runs with the new token before the session is saved, so a half-finished sign-in leaves nothing behind. */
 export async function signIn(email: string, password: string, prepare: (token: string, account: string) => Promise<void>): Promise<void> {
@@ -68,7 +68,7 @@ export async function signIn(email: string, password: string, prepare: (token: s
   const d = await google(url, JSON.stringify({ email, password, returnSecureToken: true }), 'application/json');
   await prepare(d.idToken!, d.localId!);
   await save({ key, refresh: d.refreshToken!, account: d.localId! });
-  remember(d.idToken!, d.expiresIn!);
+  remember(d.localId!, d.idToken!, d.expiresIn!);
 }
 
 /** What the background checks remember. Signing out removes it together with the session. */
@@ -97,13 +97,16 @@ async function renew(): Promise<string> {
   // Signed out meanwhile, perhaps in another tab.
   if ((await load())?.account !== session.account) throw new SessionError('ended');
   await save({ ...session, key, refresh: d.refresh_token! });
-  remember(d.id_token!, d.expires_in!);
+  remember(session.account, d.id_token!, d.expires_in!);
   return d.id_token!;
 }
 
 /** A token our server accepts. `fresh` skips the one in memory. */
 export async function getToken(fresh = false): Promise<string> {
-  if (!fresh && token && Date.now() < token.until) return token.value;
+  // Another tab may have signed out, or signed someone else in.
+  const account = (await load())?.account;
+  if (!account) throw new SessionError('ended');
+  if (!fresh && token?.account === account && Date.now() < token.until) return token.value;
   renewing ??= renew().finally(() => { renewing = null; });
   return renewing;
 }

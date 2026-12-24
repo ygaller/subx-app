@@ -4,7 +4,7 @@ import { stepLines, summarize } from '../shared/format.ts';
 
 export type CalendarWorkout = Snapshot & { key: string; movedTo: string | null };
 
-const escape = (s: string) => s.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
+const escape = (s: string) => s.replace(/[\\;,]/g, '\\$&').replace(/\r\n?|\n/g, '\\n');
 const day = (date: string) => date.replaceAll('-', '');
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 

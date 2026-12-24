@@ -33,6 +33,20 @@ function read<T>(key: string, fallback: T): T {
 }
 const write = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));
 
+/** Who this tab was opened for. */
+let mine = localStorage.getItem(ACCOUNT);
+/** Another tab signed out or signed someone else in, so nothing this tab holds may be used any more. */
+function replaced(): boolean {
+  if (localStorage.getItem(ACCOUNT) === mine) return false;
+  location.reload();
+  return true;
+}
+function setAccount(account: string | null) {
+  mine = account;
+  if (account) localStorage.setItem(ACCOUNT, account);
+  else localStorage.removeItem(ACCOUNT);
+}
+
 let saved = read<Plan | null>(PLAN, null);
 let queue = read<StateChange[]>(QUEUE, []);
 let state: AppState = {
@@ -65,8 +79,10 @@ const DELETED = 'Your data was deleted from this app.';
 
 /** Null means there was no connection, or nobody is signed in any more. */
 async function api(method: string, path: string, body?: unknown): Promise<Response | null> {
+  if (replaced()) return null;
   try {
     const res = await signedRequest(method, path, body);
+    if (replaced()) return null;
     if (state.offline) update({ offline: false });
     if (res.status === 401) await leave(ENDED);
     // Deleted here or on another device.
@@ -76,6 +92,7 @@ async function api(method: string, path: string, body?: unknown): Promise<Respon
     }
     return res;
   } catch (e) {
+    if (replaced()) return null;
     if (e instanceof SessionError && e.problem === 'ended') await leave(ENDED);
     else update({ offline: true, phase: saved ? 'ready' : state.phase });
     return null;
@@ -227,10 +244,9 @@ export async function enter(email: string, password: string): Promise<string> {
       if (previous !== account) {
         saved = null;
         localStorage.removeItem(PLAN);
-        // Without a previous account they come from the app-key version. The server ignores workouts it doesn't know.
-        if (previous) dropQueue();
-        localStorage.setItem(ACCOUNT, account);
+        dropQueue();
       }
+      setAccount(account);
     });
   } catch (e) {
     return PROBLEMS[e instanceof SessionError ? e.problem : ''] ?? 'Something went wrong. Try again in a minute.';
@@ -245,7 +261,7 @@ export async function signOut() {
   if (state.phase === 'signed-out') return;
   if (queue.length) return notify('You have changes that aren’t saved yet. Connect to the internet, then sign out.');
   await turnOff().catch(() => {});
-  localStorage.removeItem(ACCOUNT);
+  setAccount(null);
   await leave('');
 }
 
@@ -254,12 +270,13 @@ export async function deleteData() {
   if (!res) return notify('You need a connection to delete your data');
   if (!res.ok) return res.status === 410 ? undefined : notify('That didn’t work. Your data is still there. Try again.');
   dropQueue();
-  localStorage.removeItem(ACCOUNT);
+  setAccount(null);
   await leave(DELETED);
 }
 
 export function start() {
   void open();
+  addEventListener('storage', replaced);
   addEventListener('online', () => void open());
   addEventListener('offline', () => update({ offline: true }));
   document.addEventListener('visibilitychange', () => {

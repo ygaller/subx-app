@@ -10,19 +10,26 @@ let cache: { at: number; keys: SigningKey[] } = { at: -Infinity, keys: [] };
 const bytes = (s: string) => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
 const parse = (s: string) => JSON.parse(new TextDecoder().decode(bytes(s))) as Record<string, unknown>;
 
+/** Says nothing about the token. Treating it as a bad one would sign everyone out. */
+class KeysUnavailable extends Error {}
+
 async function findKey(kid: unknown, fetcher: typeof fetch, now: number): Promise<SigningKey | undefined> {
   const find = () => cache.keys.find((k) => k.kid === kid);
   const age = now - cache.at;
   // Google replaces its keys regularly. An unknown one is worth another look, but not for every forged token.
   if (age > HOUR || (!find() && age > MINUTE)) {
-    const res = await fetcher(KEYS_URL);
-    if (res.ok) cache = { at: now, keys: ((await res.json()) as { keys: SigningKey[] }).keys };
-    else if (age > 24 * HOUR) return undefined;
+    try {
+      const res = await fetcher(KEYS_URL);
+      if (!res.ok) throw new Error(`Google answered ${res.status}`);
+      cache = { at: now, keys: ((await res.json()) as { keys: SigningKey[] }).keys };
+    } catch (e) {
+      if (age > 24 * HOUR) throw new KeysUnavailable('No current signing keys', { cause: e });
+    }
   }
   return find();
 }
 
-/** The sub-x account number from a valid token signed by Google for sub-x, otherwise null. */
+/** The sub-x account number from a valid token signed by Google for sub-x, otherwise null. Throws when Google's keys can't be loaded. */
 export async function verifyToken(token: string, { now = Date.now(), fetcher = ((i, o) => fetch(i, o)) as typeof fetch } = {}): Promise<string | null> {
   try {
     const parts = token.split('.');
@@ -39,7 +46,8 @@ export async function verifyToken(token: string, { now = Date.now(), fetcher = (
     const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
     const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, bytes(signature), new TextEncoder().encode(`${header}.${payload}`));
     return valid ? sub : null;
-  } catch {
+  } catch (e) {
+    if (e instanceof KeysUnavailable) throw e;
     return null;
   }
 }

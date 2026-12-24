@@ -135,3 +135,11 @@ it('keeps at most ten devices, the newest ones', async () => {
   expect(results.map((r) => r.endpoint)).toContain('https://fcm.googleapis.com/11');
   expect(results.map((r) => r.endpoint)).not.toContain('https://fcm.googleapis.com/0');
 });
+
+it('stops reading a request that is too large, even when it doesn’t say so', async () => {
+  let sent = 0;
+  const body = new ReadableStream({ pull(c) { sent += 4096; c.enqueue(new TextEncoder().encode(' '.repeat(4096))); if (sent > 4_000_000) c.close(); } });
+  const res = await app.request(`${ORIGIN}/api/seen`, { method: 'POST', headers: { origin: ORIGIN }, body, duplex: 'half' } as RequestInit, env);
+  expect(res.status).toBe(400);
+  expect(sent).toBeLessThan(200_000);
+});

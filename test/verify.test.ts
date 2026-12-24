@@ -54,6 +54,18 @@ it('keeps working when Google briefly fails, but not for ever', async () => {
   await check(token);
   answer = () => new Response('', { status: 503 });
   expect(await check(token, NOW + 2 * 3_600_000)).toBe('runner-a');
-  expect(await check(token, NOW + 25 * 3_600_000)).toBeNull();
+  await expect(check(token, NOW + 25 * 3_600_000)).rejects.toThrow();
   vi.restoreAllMocks();
+});
+
+it('doesn’t mistake missing keys for a bad token, which would sign everyone out', async () => {
+  const token = await make({ exp: s + 200_000 });
+  answer = () => { throw new TypeError('network'); };
+  await expect(check(token)).rejects.toThrow();
+  // Nonsense is still refused without needing the keys.
+  expect(await check('a.b.c')).toBeNull();
+  answer = () => Response.json(published);
+  expect(await check(token)).toBe('runner-a');
+  answer = () => { throw new TypeError('network'); };
+  expect(await check(token, NOW + 2 * 3_600_000)).toBe('runner-a');
 });

@@ -26,6 +26,7 @@ export interface AppEnv extends SyncEnv {
 
 const HISTORY_DAYS = 26 * 7;
 const MAX_DEVICES = 10;
+const MAX_BODY = 16_384;
 
 export const app = new Hono<{ Bindings: AppEnv }>();
 
@@ -39,8 +40,21 @@ app.use('/api/*', async (c, next) => {
   return next();
 });
 
+/** Stops at the limit, whatever length the request claims to have. */
+async function readText(body: ReadableStream<Uint8Array> | null): Promise<string> {
+  const decoder = new TextDecoder();
+  let [text, size] = ['', 0];
+  // Leaving the loop early also stops the sender.
+  for await (const part of body ?? []) {
+    size += part.length;
+    if (size > MAX_BODY) return '';
+    text += decoder.decode(part, { stream: true });
+  }
+  return text + decoder.decode();
+}
+
 async function readBody(c: Context): Promise<Record<string, unknown>> {
-  const body: unknown = await c.req.json().catch(() => null);
+  const body: unknown = await readText(c.req.raw.body as ReadableStream<Uint8Array> | null).then(JSON.parse).catch(() => null);
   return typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
 }
 

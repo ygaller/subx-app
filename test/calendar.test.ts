@@ -54,3 +54,9 @@ it('opens only with the current link, and replacing it stops the old one', async
 it('gives nothing away before a link exists', async () => {
   for (const p of ['/calendar/.ics', '/calendar/null.ics', '/calendar/x', `/calendar/${'a'.repeat(43)}.ics`]) expect((await call('GET', p)).status).toBe(404);
 });
+
+it('keeps any kind of line break in a coach’s text from starting a new calendar line', () => {
+  const text = buildCalendar([{ key: 'a', date: '2026-12-24', name: 'x\rDTSTART:1', notes: 'one\r\ntwo\rEND:VEVENT\nthree', steps: [], movedTo: null }], 0);
+  expect(text.replaceAll('\r\n', '')).not.toMatch(/[\r\n]/);
+  expect(text.match(/^END:VEVENT/gm)).toHaveLength(1);
+});
