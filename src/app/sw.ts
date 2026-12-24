@@ -49,11 +49,20 @@ async function unopened(): Promise<Shown | null> {
   return open && data?.since !== undefined ? { title: open.title, body: open.body, url: data.url, since: data.since } : null;
 }
 
+/** Takes the notification off the screen. */
+async function clear() {
+  for (const open of await worker.registration.getNotifications({ tag: TAG })) open.close();
+}
+
 async function stopChecking() {
   await (await worker.registration.pushManager.getSubscription())?.unsubscribe();
 }
 
-/** Runs each time the server wakes this device. Browsers insist that every wake-up shows a notification. */
+/**
+ * Runs each time the server wakes this device. Only news stays on screen. Browsers want every wake-up to show a
+ * notification: some want one to be shown, so there is a quiet one during the check. Chrome looks at what is left
+ * at the end, and may now and then show a general one of its own when that is nothing.
+ */
 async function check() {
   const now = Date.now();
   const shown = await unopened();
@@ -64,6 +73,7 @@ async function check() {
     await stopChecking();
     return show(SIGNED_OUT);
   }
+  const testing = memory.test !== undefined && now - memory.test < 5 * 60_000;
   const signal = AbortSignal.timeout(CHECK_LIMIT);
   let botCheck = false;
   try {
@@ -76,10 +86,13 @@ async function check() {
     const done = afterCheck((await answer.json()) as Plan, memory, shown, now);
     await saveMemory(done.memory);
     // A test must be noticed, but never hide real news.
-    const test = memory.test !== undefined && now - memory.test < 5 * 60_000 && done.notice.since === undefined;
-    await show(test ? TEST_NOTICE : done.notice);
+    const notice = done.notice ?? (testing ? TEST_NOTICE : null);
+    await (notice ? show(notice) : clear());
   } catch (e) {
-    if (!(e instanceof SessionError && e.problem === 'ended')) return show(afterFailure(memory, shown, now, botCheck));
+    if (!(e instanceof SessionError && e.problem === 'ended')) {
+      if (shown) return; // Unopened news stays.
+      return testing ? show(afterFailure(memory, now, botCheck)) : clear();
+    }
     await stopChecking();
     await show(SIGNED_OUT);
   }

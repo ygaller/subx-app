@@ -169,7 +169,7 @@ test('deleting data signs out every device', async ({ browser }) => {
   expect([...problems, ...other.problems]).toEqual([]);
 });
 
-test('a wake-up checks the plan by itself and keeps one notification', async ({ browser }) => {
+test('a wake-up checks the plan by itself and leaves a notification only for news', async ({ browser }) => {
   const { page, context, google, own, problems } = await signedIn(browser);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -179,11 +179,11 @@ test('a wake-up checks the plan by itself and keeps one notification', async ({ 
   // The test browser can't show notifications, so keep them in a list with the same rules.
   const worker = context.serviceWorkers()[0]!;
   await worker.evaluate(() => {
-    const scope = self as unknown as { log: unknown[]; open: { title: string; body: string; data: unknown }[]; registration: Record<string, unknown> };
+    const scope = self as unknown as { log: unknown[]; open: { title: string; body: string; data: unknown; close(): void }[]; registration: Record<string, unknown> };
     scope.log = [];
     scope.open = [];
     scope.registration.showNotification = async (title: string, o: { body: string; silent: boolean; data: unknown }) => {
-      scope.open = [{ title, body: o.body, data: o.data }];
+      scope.open = [{ title, body: o.body, data: o.data, close: () => { scope.open = []; } }];
       scope.log.push([title, o.body, o.silent ? 'silent' : 'sound']);
     };
     scope.registration.getNotifications = async () => scope.open;
@@ -192,14 +192,26 @@ test('a wake-up checks the plan by itself and keeps one notification', async ({ 
   const registrationId = new Promise<string>((resolve) => cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => registrations[0] && resolve(registrations[0].registrationId)));
   await cdp.send('ServiceWorker.enable');
   const log = () => worker.evaluate(() => (self as unknown as { log: string[][] }).log);
+  const onScreen = () => worker.evaluate(() => (self as unknown as { open: { title: string }[] }).open.map((n) => n.title));
+  const push = async () => cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(page.url()).origin, registrationId: await registrationId, data: '' });
+  /** A wake-up without news: at most the quiet "Checking" appears, and nothing stays. */
+  const quietWake = async () => {
+    const before = (await log()).length;
+    await push();
+    await expect.poll(async () => (await log()).length > before && (await onScreen()).length === 0).toBe(true);
+    expect((await log()).slice(before)).toEqual([['Checking your plan', expect.any(String), 'silent']]);
+  };
   const wake = async () => {
     const before = (await log()).length;
-    await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(page.url()).origin, registrationId: await registrationId, data: '' });
+    await push();
     await expect.poll(async () => { const l = await log(); return l.length > before && l.at(-1)![0] !== 'Checking your plan'; }).toBe(true);
     return (await log()).at(-1)!;
   };
 
-  expect(await wake()).toEqual([expect.stringMatching(/^Plan checked \d\d:\d\d$/), 'No changes', 'silent']);
+  await quietWake();
+  await context.route('**/api/refresh', (r) => r.fulfill({ json: { result: 'failed' } }));
+  await quietWake();
+  await context.unroute('**/api/refresh');
 
   await page.getByRole('button', { name: 'Send a test notification' }).click();
   await expect(page.getByRole('status')).toContainText('Test sent');
@@ -216,6 +228,14 @@ test('a wake-up checks the plan by itself and keeps one notification', async ({ 
   // The test flag lasts five minutes, but real news wins.
   const news = await wake();
   expect([news[0], news[2]]).toEqual([expect.stringMatching(/^Your coach changed /), 'sound']);
+  // A failed check leaves unopened news alone.
+  await context.route('**/api/refresh', (r) => r.fulfill({ json: { result: 'failed' } }));
+  const failed = context.waitForEvent('requestfinished', (r) => r.url().endsWith('/api/refresh'));
+  await push();
+  await failed;
+  await page.waitForTimeout(500);
+  expect(await onScreen()).toEqual([news[0]]);
+  await context.unroute('**/api/refresh');
 
   google.ended = true;
   await context.route('**/api/refresh', (r) => r.fulfill({ status: 401, json: { error: 'signed-out' } }));

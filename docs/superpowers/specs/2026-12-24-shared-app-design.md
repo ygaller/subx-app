@@ -87,14 +87,16 @@ three hours, or hourly between 07:00 and 21:00.
 
 - At each time the server sends the phone an empty wake-up message. The phone renews its own session, checks
   sub-x through our server, and compares the plan. The server never holds the renewal token.
-- Browsers require every wake-up to show a notification. The app keeps one, and replaces it each time:
-  - **Nothing changed:** silent, for example "Plan checked 13:00, no changes".
-  - **Something changed:** sound or vibration, with what changed. A later "no changes" check must not replace
-    a change the runner hasn't opened yet.
-  - **07:00:** also shows today's workout.
+- Only news leaves a notification (changed after the owner found the "no changes" ones a nuisance):
+  - **During a check:** a silent "Checking your plan", because browsers want every wake-up to show a notification.
+  - **Nothing changed:** it is removed. Chrome allows a limited number of wake-ups that leave nothing on screen,
+    and may then show a general notification of its own. Apple doesn't say whether removing it is accepted, so
+    this is untested on iPhone.
+  - **Something changed:** sound or vibration, with what changed, and at the first check of the day also today's
+    workout. It stays until the runner opens or dismisses it.
 - No wake-ups at night. A change made overnight is found at 07:00.
 - If the phone is off, offline or saving battery, the check happens late. If sub-x doesn't answer, the
-  notification says so and the next check tries again.
+  next check tries again without a notification. The app shows when it last reached sub-x.
 - Wake-ups are spread over several minutes, so that runners don't all reach sub-x at once.
 
 Rejected: hourly checks by the server. It would have to keep each runner's renewal token, and whoever obtained
