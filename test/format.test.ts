@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { splitNumbers } from '../src/shared/bidi.ts';
-import { barHeight, describeChange, effort, estimate, stepText, summarize } from '../src/shared/format.ts';
+import { barHeight, describeChange, effort, estimate, stepText, summarize, weekDistance } from '../src/shared/format.ts';
 import type { Duration, Repeat, Step, Target } from '../src/shared/plan.ts';
 
 const km = (n: number): Duration => ({ type: 'distance', meters: n * 1000 });
@@ -39,6 +39,12 @@ it('writes durations and targets', () => {
 it('estimates distance, and says when it is approximate', () => {
   expect(estimate([st(km(10))], 360)).toEqual({ meters: 10_000, exact: true });
   expect(estimate([st(min(20), pace(300)), rep(5, st(km(1)), rec(km(0.2)))], 360)).toEqual({ meters: 10_000, exact: false });
+});
+
+it('adds up the distance of several workouts', () => {
+  expect(weekDistance([{ steps: [st(km(10))] }, { steps: [st(km(6.5))] }], 360)).toBe('16.5 km');
+  expect(weekDistance([{ steps: [st(km(10))] }, { steps: [st(min(20), pace(300))] }], 360)).toBe('About 14 km');
+  expect(weekDistance([{ steps: [] }], 360)).toBe('');
 });
 
 describe('effort', () => {

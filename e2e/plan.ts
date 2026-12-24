@@ -37,7 +37,7 @@ export const plan: Plan = {
   races: [],
   sync: { lastSuccess: Date.now() - 120_000, error: null, errorSince: null },
   trackedFrom: addDays(sunday, -7),
-  settings: { timeZone: TIME_ZONE, weekStart: 0, checks: '3' },
+  settings: { timeZone: TIME_ZONE, weekStart: 0, checks: '3', thresholdPace: 270 },
 };
 
 export const primaryDate = addDays(sunday, 9 * 7 + 5);

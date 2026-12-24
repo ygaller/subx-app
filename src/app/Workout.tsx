@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Plan, PlanWorkout } from '../shared/api.ts';
 import { addDays, weekStart } from '../shared/dates.ts';
 import { dayNumber, describeChange, effort, findBasePace, flatten, stepName, stepText, summarize, totalText, weekday } from '../shared/format.ts';
+import { loadText } from '../shared/load.ts';
 import type { Step } from '../shared/plan.ts';
 import { CoachText, IconButton, Mixed, Profile } from './parts.tsx';
 import { markSeen, moveTo, notify, sendToGarmin, setDone } from './store.ts';
@@ -78,7 +79,7 @@ export function Workout({ w, plan, now, from, offline, sending, onBack }: { w: P
   const [moving, setMoving] = useState(false);
   const basePace = findBasePace(plan.workouts);
   const day = dayOf(w);
-  const total = totalText(w.steps, basePace);
+  const totals = [w.steps.length > 1 && totalText(w.steps, basePace), loadText([w], plan.settings.thresholdPace)].filter(Boolean).join(' · ');
   const { garmin } = w;
   const garminNote = sending === w.key ? 'Sending. This can take up to a minute.'
     : offline ? 'Connect to the internet to send to Garmin.'
@@ -101,7 +102,7 @@ export function Workout({ w, plan, now, from, offline, sending, onBack }: { w: P
       )}
       <h2 dir="auto">{w.name || 'Workout'}</h2>
       <p className="sum"><Mixed text={summarize(w.steps)} /></p>
-      {total && w.steps.length > 1 && <p className="sum">{total}</p>}
+      {totals && <p className="sum">{totals}</p>}
       {w.change && <Change w={w} now={now} />}
       <Profile steps={w.steps} basePace={basePace} />
       <div className="key">{used.map((e) => <span key={e}><i className={e} />{EFFORTS[e]}</span>)}</div>

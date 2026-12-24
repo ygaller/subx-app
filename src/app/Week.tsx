@@ -1,6 +1,7 @@
 import type { Plan, PlanWorkout } from '../shared/api.ts';
 import { addDays, weekStart } from '../shared/dates.ts';
-import { dayNumber, estimate, findBasePace, summarize, weekday, weekLabel } from '../shared/format.ts';
+import { dayNumber, estimate, findBasePace, summarize, weekday, weekDistance, weekLabel } from '../shared/format.ts';
+import { loadText } from '../shared/load.ts';
 import { Header } from './Header.tsx';
 import { Icon, Mixed, Profile } from './parts.tsx';
 import { Countdown } from './Races.tsx';
@@ -14,7 +15,7 @@ export const inWeek = (plan: Plan, first: string) =>
     .filter((w) => weekStart(w.date, plan.settings.weekStart) === first)
     .sort((a, b) => dayOf(a).localeCompare(dayOf(b)));
 
-function Row({ w, today, scale, basePace, selected, onOpen }: { w: PlanWorkout; today: string; scale: number; basePace: number; selected: boolean; onOpen: () => void }) {
+function Row({ w, today, scale, basePace, load, selected, onOpen }: { w: PlanWorkout; today: string; scale: number; basePace: number; load: string; selected: boolean; onOpen: () => void }) {
   const day = dayOf(w);
   return (
     <li className={`row ${w.done ? 'done' : ''} ${selected ? 'sel' : ''} ${day === today ? 'today' : ''}`}>
@@ -24,6 +25,7 @@ function Row({ w, today, scale, basePace, selected, onOpen }: { w: PlanWorkout; 
           <span className="name"><bdi>{w.name || 'Workout'}</bdi>{w.change && <span className="tag">{w.change.before ? 'Changed' : 'New'}</span>}</span>
           <span className="sum"><Mixed text={summarize(w.steps)} /></span>
           <Profile steps={w.steps} basePace={basePace} scale={scale} />
+          {load && <span className="load">{load}</span>}
           {w.notes && <span className="snip" dir="auto"><Mixed text={w.notes.split('\n')[0]!} /></span>}
           {w.movedTo && <span className="moved">Coach planned {weekday(w.date)}</span>}
         </span>
@@ -58,9 +60,11 @@ export function Week({ state, first, today, now, selected, onWeek, onOpen, onMon
     : !tracked ? `${workouts.length} workout${workouts.length === 1 ? '' : 's'}`
     : left ? `${left} of ${workouts.length} left` : 'All done';
 
+  const totals = [loadText(workouts, plan.settings.thresholdPace), weekDistance(workouts, basePace)].filter(Boolean).join(' · ');
+
   return (
     <>
-      <Header state={state} now={now} title={weekLabel(first, last)} count={count} unit="week" view="week"
+      <Header state={state} now={now} title={weekLabel(first, last)} count={count} totals={totals} unit="week" view="week"
         onPrev={first > earliest ? () => onWeek(addDays(first, -7)) : undefined}
         onNext={first < latest ? () => onWeek(addDays(first, 7)) : undefined}
         onCurrent={first === current ? undefined : () => onWeek(current)}
@@ -79,7 +83,7 @@ export function Week({ state, first, today, now, selected, onWeek, onOpen, onMon
                   <button className="plain grow" onClick={onRaces}><bdi>{r.name}</bdi>{r.distance && <span className="sum"> {r.distance} km</span>}</button>
                 </li>
               )),
-              ...rows.map((w) => <Row key={w.key} w={w} today={today} scale={scale} basePace={basePace} selected={w.key === selected} onOpen={() => onOpen(w.key)} />),
+              ...rows.map((w) => <Row key={w.key} w={w} today={today} scale={scale} basePace={basePace} load={loadText([w], plan.settings.thresholdPace)} selected={w.key === selected} onOpen={() => onOpen(w.key)} />),
               ...gone.map((r) => (
                 <li key={r.key} className="off gone">
                   <span>{weekday(day, 'short')}</span><span>{dayNumber(day)}</span>

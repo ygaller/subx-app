@@ -30,6 +30,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .top{padding:.75rem .5rem .5rem 1rem;display:grid;grid-template-columns:1fr auto;align-items:center}
 .top h1{font-size:1.625rem;line-height:1.2;font-weight:700}
 .top .left{color:var(--quiet)}
+.top .totals{font-weight:500}
 .nav{display:flex}
 .status{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;min-height:48px;margin-top:.375rem}
 .top .updated{grid-column:1/-1;color:var(--quiet);font-size:.875rem}
@@ -49,6 +50,7 @@ svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .sum{color:var(--quiet)}
 .snip{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;font-size:.9375rem}
 .tag{background:var(--tag);color:var(--on-tag);font-size:.8125rem;font-weight:500;padding:.0625rem .5rem;border-radius:4px}
+.load{display:block;font-size:.875rem;color:var(--quiet)}
 .moved{font-size:.875rem;color:var(--quiet)}
 .profile{display:flex;align-items:flex-end;gap:1px;height:26px;margin:.375rem 0}
 .rest{background:var(--rest)}.easy{background:var(--easy)}.steady{background:var(--steady)}.hard{background:var(--hard)}
@@ -113,6 +115,10 @@ dialog h2{font-size:1.25rem}
 .field label,.field strong{font-weight:500}
 .field select{max-width:100%}
 .field select,.field input[type=time]{min-height:44px;border:1px solid var(--edge);border-radius:8px;background:var(--surface);padding:0 .5rem}
+.field .pace{display:flex;align-items:center;gap:.5rem;color:var(--quiet)}
+.field .pace input{width:5rem;min-height:44px;border:1px solid var(--edge);border-radius:8px;background:var(--surface);color:var(--ink);padding:0 .5rem}
+.field .error{flex-basis:100%;color:var(--alert)}
+.field .error:empty{display:none}
 .field input[type=checkbox]{width:28px;height:28px;accent-color:var(--action)}
 .notice{position:fixed;left:50%;bottom:6.5rem;transform:translateX(-50%);background:var(--ink);color:var(--ground);padding:.625rem 1rem;border-radius:8px;width:max-content;max-width:90vw}
 .notice:empty{display:none}

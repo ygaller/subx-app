@@ -1,6 +1,7 @@
 import type { Plan, PlanWorkout, Race } from '../shared/api.ts';
 import { addDays, addMonths, monthDays, monthStart, weekStart } from '../shared/dates.ts';
-import { dayNumber, estimate, findBasePace, monthLabel, summarize, totalText, weekday } from '../shared/format.ts';
+import { dayNumber, estimate, findBasePace, monthLabel, summarize, totalText, weekday, wholeKm } from '../shared/format.ts';
+import { loadText } from '../shared/load.ts';
 import { countdown, weeksText } from '../shared/races.ts';
 import { Header } from './Header.tsx';
 import { Icon, Mixed, Profile } from './parts.tsx';
@@ -10,7 +11,7 @@ import { dayOf } from './Week.tsx';
 
 const distance = (workouts: PlanWorkout[], basePace: number) => {
   const meters = workouts.reduce((sum, w) => sum + estimate(w.steps, basePace).meters, 0);
-  return meters ? `${Math.max(1, Math.round(meters / 1000))} km` : '';
+  return meters ? wholeKm(meters) : '';
 };
 
 function Cell({ day, month, today, workouts, removed, races, weeks, basePace, selected, onSelect }: {
@@ -49,6 +50,7 @@ export function Month({ state, month, today, now, selected, onMonth, onSelect, o
 }) {
   const plan = state.plan!;
   const basePace = findBasePace(plan.workouts);
+  const totals = (w: PlanWorkout) => [w.steps.length > 1 && totalText(w.steps, basePace), loadText([w], plan.settings.thresholdPace)].filter(Boolean).join(' · ');
   const days = monthDays(month, plan.settings.weekStart);
   const on = (day: string) => plan.workouts.filter((w) => dayOf(w) === day);
   const gone = (day: string) => plan.removed.filter((r) => r.date === day);
@@ -98,7 +100,7 @@ export function Month({ state, month, today, now, selected, onMonth, onSelect, o
             <p className="sum">{weekday(day)} {dayNumber(day)}{w.movedTo && `, coach planned ${weekday(w.date)}`}</p>
             <h2><bdi>{w.name || 'Workout'}</bdi> {w.change && <span className="tag">{w.change.before ? 'Changed' : 'New'}</span>}</h2>
             <p className="sum"><Mixed text={summarize(w.steps)} /></p>
-            {w.steps.length > 1 && <p className="sum">{totalText(w.steps, basePace)}</p>}
+            {totals(w) && <p className="sum">{totals(w)}</p>}
             <Profile steps={w.steps} basePace={basePace} height={44} />
             <div className="nav">
               <button className="btn main-btn" onClick={() => onOpen(w)}>Open workout</button>

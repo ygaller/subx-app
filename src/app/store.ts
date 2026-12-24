@@ -220,12 +220,16 @@ export async function markSeen(key: string, at: number) {
   await loadPlan();
 }
 
-export async function saveSettings(change: Partial<Plan['settings']>, done: string) {
+/** Returns whether the change was saved. */
+export async function saveSettings(change: Partial<Plan['settings']>, done: string): Promise<boolean> {
   const res = await api('PUT', 'settings', change);
-  if (!res) return notify('You’re offline. Try again when you’re connected.');
-  if (!res.ok) return notify('That couldn’t be saved. Try again.');
+  if (!res?.ok) {
+    notify(res ? 'That couldn’t be saved. Try again.' : 'You’re offline. Try again when you’re connected.');
+    return false;
+  }
   await loadPlan();
   notify(done);
+  return true;
 }
 
 async function changeRace(method: 'PUT' | 'DELETE', id: string, body?: Omit<Race, 'id'>): Promise<string> {

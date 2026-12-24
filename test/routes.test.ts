@@ -125,7 +125,16 @@ it('saves settings', async () => {
   expect((await call('PUT', '/api/settings', { body: { checks: '2' } })).status).toBe(400);
   expect((await call('PUT', '/api/settings', { body: { weekStart: 9 } })).status).toBe(400);
   expect((await call('PUT', '/api/settings', { body: { timeZone: 'Mars/Base' } })).status).toBe(400);
-  expect((await plan()).settings).toEqual({ weekStart: 1, timeZone: 'Europe/Paris', checks: 'h' });
+  expect((await plan()).settings).toEqual({ weekStart: 1, timeZone: 'Europe/Paris', checks: 'h', thresholdPace: null });
+});
+
+it('saves, keeps and clears the threshold pace', async () => {
+  const put = async (body: unknown) => (await call('PUT', '/api/settings', { body })).status;
+  const saved = async () => (await plan()).settings.thresholdPace;
+  expect([await put({ thresholdPace: 270 }), await saved()]).toEqual([200, 270]);
+  for (const thresholdPace of [0, 119, 901, 270.5, '270', true]) expect(await put({ thresholdPace })).toBe(400);
+  expect([await put({ weekStart: 1 }), await saved()]).toEqual([200, 270]);
+  expect([await put({ thresholdPace: null }), await saved()]).toEqual([200, null]);
 });
 
 it('keeps at most ten devices, the newest ones', async () => {

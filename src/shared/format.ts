@@ -5,7 +5,7 @@ type Steps = WorkoutContent['steps'];
 export type Effort = 'rest' | 'easy' | 'steady' | 'hard';
 
 const DEFAULT_BASE_PACE = 360;
-const OPEN_STEP_METERS = 1000;
+export const OPEN_STEP_METERS = 1000;
 
 const trim = (n: number, digits: number) => String(Number(n.toFixed(digits)));
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
@@ -106,9 +106,17 @@ export function estimate(steps: Steps, basePace: number): { meters: number; exac
 }
 
 export function totalText(steps: Steps, basePace: number): string {
-  const { meters, exact } = estimate(steps, basePace);
+  const text = weekDistance([{ steps }], basePace);
+  return text && `${text} in total`;
+}
+
+export const wholeKm = (meters: number) => `${Math.max(1, Math.round(meters / 1000))} km`;
+
+/** The distance of several workouts together, or nothing if there is none. */
+export function weekDistance(workouts: { steps: Steps }[], basePace: number): string {
+  const { meters, exact } = estimate(workouts.flatMap((w) => w.steps), basePace);
   if (!meters) return '';
-  return exact ? `${formatDistance(meters)} in total` : `About ${Math.max(1, Math.round(meters / 1000))} km in total`;
+  return exact ? formatDistance(meters) : `About ${wholeKm(meters)}`;
 }
 
 export function effort(step: Step): Effort {
