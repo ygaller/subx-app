@@ -13,8 +13,8 @@ function Banner({ state, now }: { state: AppState; now: number }) {
 }
 
 /** Shared by the week and the month. Without `onPrev` or `onNext` there is nothing more in that direction. */
-export function Header({ state, now, title, count, unit, view, onPrev, onNext, onCurrent, onView, onRaces, onSettings }: {
-  state: AppState; now: number; title: string; count: string; unit: 'week' | 'month'; view: 'week' | 'month';
+export function Header({ state, now, title, count, totals, unit, view, onPrev, onNext, onCurrent, onView, onRaces, onSettings }: {
+  state: AppState; now: number; title: string; count: string; totals?: string; unit: 'week' | 'month'; view: 'week' | 'month';
   onPrev?: () => void; onNext?: () => void; onCurrent?: () => void; onView: () => void; onRaces: () => void; onSettings: () => void;
 }) {
   const { lastSuccess } = state.plan!.sync;
@@ -25,6 +25,7 @@ export function Header({ state, now, title, count, unit, view, onPrev, onNext, o
         <div>
           <h1>{title}</h1>
           <p className="left">{count}</p>
+          {totals && <p className="totals">{totals}</p>}
         </div>
         <div className="nav">
           <IconButton icon="prev" label={`Previous ${unit}`} disabled={!onPrev} onClick={() => onPrev?.()} />

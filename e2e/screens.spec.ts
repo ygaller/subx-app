@@ -105,6 +105,44 @@ test('settings', async ({ page }) => {
   await expect(page.locator('.week')).toBeVisible();
 });
 
+test('threshold pace and load', async ({ page }) => {
+  let current: Plan = plan;
+  await show(page);
+  await page.route('**/api/plan', (r) => r.fulfill({ json: current }));
+  await page.route('**/api/settings', (r) => { current = { ...current, settings: { ...current.settings, ...r.request().postDataJSON() } }; return r.fulfill({ json: { ok: true } }); });
+  const totals = page.locator('.totals');
+  const row = page.locator('.row', { hasText: 'Zones' });
+  await expect(totals).toHaveText(/^Load \d\.\d\d · About \d+ km$/);
+  // 40 minutes in zone 3.
+  await expect(row.locator('.load')).toHaveText('Load 0.50');
+  const before = await totals.textContent();
+  await row.locator('.tick').click();
+  await expect(totals).toHaveText(before!);
+  await row.locator('.open').click();
+  await expect(page.locator('.pane-detail')).toContainText('Load 0.50');
+  await page.goto('/#settings');
+
+  const field = page.getByLabel('Threshold pace');
+  await expect(field).toHaveValue('4:30');
+  await field.fill('4:75');
+  await field.press('Enter');
+  await expect(page.locator('.field .error')).toContainText('such as 4:30');
+  expect(current.settings.thresholdPace).toBe(270);
+  await picture(page, 'threshold-problem');
+  await field.fill('5:00');
+  await field.press('Enter');
+  await expect(page.getByRole('status')).toHaveText('Threshold pace saved');
+  expect(current.settings.thresholdPace).toBe(300);
+  await expect(field).toHaveValue('5:00');
+  await field.fill('');
+  await field.blur();
+  await expect(page.getByRole('status')).toHaveText('Threshold pace removed');
+  expect(current.settings.thresholdPace).toBeNull();
+  await page.goto('/#');
+  await expect(totals).toHaveText(/^About \d+ km$/);
+  await expect(page.locator('.load')).toHaveCount(0);
+});
+
 const GROUNDS = {
   earth: { dark: ['#1A1C21', 'rgb(26, 28, 33)'], light: ['#F2E9D8', 'rgb(242, 233, 216)'] },
   blue: { dark: ['#1D1D1F', 'rgb(29, 29, 31)'], light: ['#F5F5F7', 'rgb(245, 245, 247)'] },

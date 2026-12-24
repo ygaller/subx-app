@@ -3,7 +3,8 @@ import { expect, it } from 'vitest';
 import { migrate } from '../src/worker/database.ts';
 import { MIGRATIONS } from '../src/worker/schema.ts';
 
-it('adds races to a runner who already has data', () => {
+/** A database made by the first `version` migrations. */
+function released(version: number) {
   const db = new DatabaseSync(':memory:');
   const exec = (query: string, ...values: (string | number | null)[]) => {
     if (!values.length && !/^\s*SELECT/i.test(query)) { db.exec(query); return { toArray: () => [] }; }
@@ -11,11 +12,25 @@ it('adds races to a runner who already has data', () => {
     return { toArray: () => rows, one: () => rows[0] };
   };
   const storage = { sql: { exec }, transactionSync: (f: () => unknown) => f() } as unknown as DurableObjectStorage;
-  db.exec(`${MIGRATIONS[0]}; CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL); INSERT INTO schema_version VALUES (1, 1);
-    INSERT INTO user_state (key, done) VALUES ('kept', 1);`);
+  db.exec(`${MIGRATIONS.slice(0, version).join(';')}; CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL); INSERT INTO schema_version VALUES (1, ${version});`);
+  return { db, storage };
+}
+
+it('adds races to a runner who already has data', () => {
+  const { db, storage } = released(1);
+  db.exec("INSERT INTO user_state (key, done) VALUES ('kept', 1)");
   migrate(storage);
   migrate(storage);
   expect(db.prepare('SELECT key, done FROM user_state').all()).toMatchObject([{ key: 'kept', done: 1 }]);
   db.exec("INSERT INTO races (id, name, date, is_primary) VALUES ('a', 'A', '2027-01-01', 1), ('b', 'B', '2027-01-02', 0), ('c', 'C', '2027-01-03', 0)");
   expect(() => db.exec("UPDATE races SET is_primary = 1 WHERE id = 'b'")).toThrow(/UNIQUE/);
+});
+
+it('adds the threshold pace to a runner who already has settings and races', () => {
+  const { db, storage } = released(2);
+  db.exec("UPDATE settings SET week_start = 1; INSERT INTO races (id, name, date) VALUES ('a', 'A', '2027-01-01')");
+  migrate(storage);
+  migrate(storage);
+  expect(db.prepare('SELECT week_start, threshold_pace FROM settings').all()).toMatchObject([{ week_start: 1, threshold_pace: null }]);
+  expect(db.prepare('SELECT id FROM races').all()).toMatchObject([{ id: 'a' }]);
 });

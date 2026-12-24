@@ -69,4 +69,6 @@ CREATE TABLE races (
   is_primary INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX races_primary ON races (is_primary) WHERE is_primary = 1;
+`, `
+ALTER TABLE settings ADD COLUMN threshold_pace INTEGER;
 `];
