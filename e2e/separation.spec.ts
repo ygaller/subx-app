@@ -210,7 +210,10 @@ test('the app-key version’s data moves once, to the account on an unlocked dev
   for (const c of [undefined, cookie(later, 'another-key-0123456789'), cookie(Date.now() - 1), `__Host-session=${later}.${'0'.repeat(64)}`]) {
     expect((await (await start(c)).plan()).workouts).toEqual([]);
   }
+  const calendar = `/calendar/${'invented-old-calendar-link-000000000000000-'}.ics`;
+  expect((await request.get(calendar)).status()).toBe(404);
   const owner = await start(`theme=dark; ${cookie(later)}`);
+  expect(await (await request.get(calendar)).text()).toContain('Moved over');
   const plan = await owner.plan();
   expect(plan.workouts).toHaveLength(1);
   expect(plan.workouts[0]).toMatchObject({ key: 'old-key', name: 'Moved over', done: true, movedTo: expect.any(String), garmin: { result: 'sent', at: 70 }, change: { at: 50, before: { name: 'Before' } } });

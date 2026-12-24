@@ -53,6 +53,9 @@ export class Runner extends DurableObject<Env> {
   /** Temporary, see old.ts. */
   async receive(data: OldData) {
     await receiveOld(this.DB, data);
+    // The link already added to a calendar app keeps working.
+    const row = await this.DB.prepare('SELECT calendar_token FROM settings').first<{ calendar_token: string | null }>();
+    if (row?.calendar_token) await this.directory.addCalendar(await hash(row.calendar_token), this.ctx.id.toString());
     await this.schedule();
   }
 

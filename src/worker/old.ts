@@ -7,7 +7,7 @@ export interface OldData {
   states: { key: string; done: number; done_at: number; moved_to: string | null; moved_at: number }[];
   changes: { key: string; kind: string; before: string | null; after: string | null; detected_at: number }[];
   sends: { key: string; result: string; sent_at: number; content: string }[];
-  settings: { time_zone: string | null; week_start: number };
+  settings: { time_zone: string | null; week_start: number; calendar_token: string | null };
   sync: { last_success: number | null; tracked_from: string | null };
 }
 
@@ -34,7 +34,7 @@ export async function moveOnce(DB: D1Database, receive: (data: OldData) => Promi
       DB.prepare('SELECT key, done, done_at, moved_to, moved_at FROM user_state'),
       DB.prepare('SELECT key, kind, before, after, detected_at FROM changes WHERE seen_at IS NULL ORDER BY id'),
       DB.prepare('SELECT key, result, sent_at, content FROM garmin_sends WHERE result IS NOT NULL'),
-      DB.prepare('SELECT time_zone, week_start FROM settings'),
+      DB.prepare('SELECT time_zone, week_start, calendar_token FROM settings'),
       DB.prepare('SELECT last_success, tracked_from FROM sync_state'),
     ]) as D1Result<never>[];
     await receive({
@@ -60,7 +60,8 @@ export async function receiveOld(DB: D1Database, d: OldData): Promise<void> {
        moved_to = iif(excluded.moved_at > moved_at, excluded.moved_to, moved_to), moved_at = max(excluded.moved_at, moved_at)`,
     ).bind(s.key, s.done, s.done_at, s.moved_to, s.moved_at)),
     ...d.sends.map((g) => DB.prepare('INSERT OR REPLACE INTO garmin_sends (key, result, sent_at, content) VALUES (?, ?, ?, ?)').bind(g.key, g.result, g.sent_at, g.content)),
-    DB.prepare('UPDATE settings SET time_zone = COALESCE(?, time_zone), week_start = ?').bind(d.settings.time_zone, d.settings.week_start),
+    DB.prepare('UPDATE settings SET time_zone = COALESCE(?, time_zone), week_start = ?, calendar_token = COALESCE(calendar_token, ?)')
+      .bind(d.settings.time_zone, d.settings.week_start, d.settings.calendar_token),
     DB.prepare('UPDATE sync_state SET last_success = ?, tracked_from = ?').bind(d.sync.last_success, d.sync.tracked_from),
   ]);
 }
