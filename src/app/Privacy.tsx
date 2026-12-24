@@ -15,9 +15,6 @@ export function Privacy({ onBack }: { onBack: () => void }) {
       <ul><li>Your password. It goes from your device directly to sub-x’s sign-in service, run by Google.</li><li>Your email, phone number or sub-x profile</li><li>Your runs, heart rate or anything else from Garmin</li></ul>
       <h2>Passes through, but isn’t kept</h2>
       <p>To load your plan, your device sends our server a sign-in pass that works for one hour. The server uses it to ask sub-x for your plan, then forgets it.</p>
-      <h2>Who can see your data</h2>
-      <p>Each runner’s data is kept in a separate database, and other runners can’t open yours. The person who runs this app could technically see stored plans, but not which name or email they belong to, unless a coach’s note mentions it.</p>
-      <p>The data is stored with Cloudflare, the company that hosts this app. We don’t sell it, share it or use it for advertising.</p>
       <h2>Deleting your data</h2>
       <p>Choose Delete my data in Settings at any time. If you don’t use the app for six months, your data is deleted automatically.</p>
       <h2>Who runs this app</h2>
