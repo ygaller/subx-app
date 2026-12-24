@@ -170,12 +170,13 @@ app.post('/api/seen', async (c) => {
 });
 
 app.put('/api/settings', async (c) => {
-  const { weekStart: day, timeZone, checks, thresholdPace: pace } = await readBody(c);
+  const { weekStart: day, timeZone, checks, thresholdPace: pace, loadOff } = await readBody(c);
   if ((checks !== undefined && !isChecks(checks)) || (day !== undefined && ![0, 1, 6].includes(day as number)) || (timeZone !== undefined && !isTimeZone(timeZone))) return c.json({ error: 'invalid' }, 400);
   if (pace !== undefined && pace !== null && !isThresholdPace(pace)) return c.json({ error: 'invalid' }, 400);
+  if (loadOff !== undefined && typeof loadOff !== 'boolean') return c.json({ error: 'invalid' }, 400);
   // Null clears the threshold pace. Leaving it out keeps it.
-  await c.env.DB.prepare('UPDATE settings SET week_start = COALESCE(?, week_start), time_zone = COALESCE(?, time_zone), checks = COALESCE(?, checks), threshold_pace = CASE WHEN ? THEN ? ELSE threshold_pace END')
-    .bind((day as number | undefined) ?? null, timeZone ?? null, checks ?? null, Number(pace !== undefined), pace ?? null).run();
+  await c.env.DB.prepare('UPDATE settings SET week_start = COALESCE(?, week_start), time_zone = COALESCE(?, time_zone), checks = COALESCE(?, checks), threshold_pace = CASE WHEN ? THEN ? ELSE threshold_pace END, load_off = COALESCE(?, load_off)')
+    .bind((day as number | undefined) ?? null, timeZone ?? null, checks ?? null, Number(pace !== undefined), pace ?? null, loadOff === undefined ? null : Number(loadOff)).run();
   await c.env.reschedule();
   return c.json({ ok: true });
 });
@@ -242,7 +243,7 @@ app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404));
 
 interface WorkoutRow { key: string; date: string; content: string; done: number | null; moved_to: string | null; result: 'sent' | 'unknown' | null; sent_at: number | null; sent: string | null }
 interface ChangeRow { key: string; kind: string; before: string | null; detected_at: number }
-interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null; checks: Checks; threshold_pace: number | null }
+interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null; checks: Checks; threshold_pace: number | null; load_off: number }
 
 interface RaceRow extends Omit<Race, 'primary'> { is_primary: number }
 
@@ -253,7 +254,7 @@ export async function readPlan(DB: D1Database): Promise<Plan> {
       FROM workouts w LEFT JOIN user_state u USING (key) LEFT JOIN garmin_sends g USING (key)
       WHERE w.removed = 0 AND w.date >= ? ORDER BY w.date`).bind(since),
     DB.prepare('SELECT key, kind, before, detected_at FROM changes WHERE seen_at IS NULL ORDER BY id'),
-    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from, checks, threshold_pace FROM sync_state JOIN settings USING (id)'),
+    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from, checks, threshold_pace, load_off FROM sync_state JOIN settings USING (id)'),
     DB.prepare('SELECT id, name, date, distance, url, is_primary FROM races ORDER BY date, name'),
   ]) as [D1Result<WorkoutRow>, D1Result<ChangeRow>, D1Result<StateRow>, D1Result<RaceRow>];
 
@@ -290,7 +291,7 @@ export async function readPlan(DB: D1Database): Promise<Plan> {
     races: races.results.map(({ is_primary, ...r }) => ({ ...r, primary: is_primary === 1 })),
     trackedFrom: s.tracked_from,
     sync: { lastSuccess: s.last_success, error: s.error, errorSince: s.error_since },
-    settings: { timeZone: s.time_zone, weekStart: s.week_start, checks: s.checks, thresholdPace: s.threshold_pace },
+    settings: { timeZone: s.time_zone, weekStart: s.week_start, checks: s.checks, thresholdPace: s.threshold_pace, loadOff: s.load_off === 1 },
   };
 }
 

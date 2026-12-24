@@ -90,7 +90,7 @@ test('open, tick, move and go back', async ({ page, isMobile }) => {
 
 test('settings', async ({ page }) => {
   await show(page);
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Appearance').selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.getByLabel('Appearance').selectOption('dark');
@@ -112,14 +112,14 @@ test('threshold pace and load', async ({ page }) => {
   await page.route('**/api/settings', (r) => { current = { ...current, settings: { ...current.settings, ...r.request().postDataJSON() } }; return r.fulfill({ json: { ok: true } }); });
   const totals = page.locator('.totals');
   const row = page.locator('.row', { hasText: 'Zones' });
-  await expect(totals).toHaveText(/^Load \d\.\d\d · About \d+ km$/);
+  await expect(totals).toHaveText(/^Load \d\d\.\d · About \d+ km$/);
   // 40 minutes in zone 3.
-  await expect(row.locator('.load')).toHaveText('Load 0.50');
+  await expect(row.locator('.load')).toHaveText('Load 5.0');
   const before = await totals.textContent();
   await row.locator('.tick').click();
   await expect(totals).toHaveText(before!);
   await row.locator('.open').click();
-  await expect(page.locator('.pane-detail')).toContainText('Load 0.50');
+  await expect(page.locator('.pane-detail')).toContainText('Load 5.0');
   await page.goto('/#settings');
 
   const field = page.getByLabel('Threshold pace');
@@ -140,7 +140,33 @@ test('threshold pace and load', async ({ page }) => {
   expect(current.settings.thresholdPace).toBeNull();
   await page.goto('/#');
   await expect(totals).toHaveText(/^About \d+ km$/);
+  const ask = 'Set threshold pace in Settings to see load';
+  await expect(row.locator('.load')).toHaveText(ask);
+  await picture(page, 'threshold-missing');
+  await row.locator('.open').click();
+  await expect(page.locator('.pane-detail')).toContainText(ask);
+  await picture(page, 'threshold-missing-workout');
+  await page.goto('/#month');
+  await expect(page.locator('.side')).toContainText(ask);
+
+  await page.goto('/#settings');
+  const off = page.getByRole('checkbox', { name: 'Disable load' });
+  await field.fill('4:75');
+  await off.click();
+  await expect(page.getByRole('status')).toHaveText('Load is off');
+  expect(current.settings).toMatchObject({ thresholdPace: null, loadOff: true });
+  await expect(off).toBeChecked();
+  await expect(field).toBeDisabled();
+  await expect(page.locator('.field .error')).toBeEmpty();
+  await picture(page, 'load-off');
+  await page.goto('/#');
+  await expect(totals).toHaveText(/^About \d+ km$/);
   await expect(page.locator('.load')).toHaveCount(0);
+  await expect(page.getByText(ask)).toHaveCount(0);
+  await page.goto('/#settings');
+  await off.click();
+  await expect(page.getByRole('status')).toHaveText('Load is on');
+  await expect(field).toBeEnabled();
 });
 
 const GROUNDS = {
@@ -153,7 +179,7 @@ for (const palette of ['earth', 'blue'] as const) {
       const [hex, rgb] = GROUNDS[palette][theme];
       await show(page, { theme });
       await expect(page.locator('html')).toHaveAttribute('data-palette', 'obsidian');
-      await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByLabel('Colors').selectOption(palette);
       await page.reload();
       await expect(page.getByLabel('Colors')).toHaveValue(palette);

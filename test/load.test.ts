@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatLoad, isThresholdPace, parsePace, workoutLoad } from '../src/shared/load.ts';
+import { formatLoad, isThresholdPace, parsePace, SET_THRESHOLD, weekLoadText, workoutLoad, workoutLoadText } from '../src/shared/load.ts';
 import type { Duration, Repeat, Step, Target } from '../src/shared/plan.ts';
 
 const THRESHOLD = 270;
@@ -13,6 +13,7 @@ const rep = (times: number, ...steps: Step[]): Repeat => ({ kind: 'repeat', time
 const load = (...steps: (Step | Repeat)[]) => workoutLoad(steps, THRESHOLD);
 
 describe('load', () => {
+  // Expected values are in hours at threshold. Each is worth 10.
   it.each([
     ['an hour at threshold', [st(min(60), pace(270))], 1],
     ['the same hour as a distance', [st(km(3600 / 270), pace(270))], 1],
@@ -28,13 +29,32 @@ describe('load', () => {
     ['a pace of zero', [st(min(60), pace(0))], 0],
     ['until lap press is one kilometer', [st({ type: 'open' }, pace(270))], 270 / 3600],
     ['nothing', [], 0],
-  ] as [string, (Step | Repeat)[], number][])('%s', (_name, steps, expected) => expect(load(...steps)).toBeCloseTo(expected, 10));
+  ] as [string, (Step | Repeat)[], number][])('%s', (_name, steps, expected) => expect(load(...steps)).toBeCloseTo(expected * 10, 10));
   it('adds up a whole workout', () => {
-    expect(formatLoad(load(st(min(15)), rep(5, st(km(1), pace(270)), st(min(2))), st({ type: 'open' })))).toBe('0.63');
+    expect(formatLoad(load(st(min(15)), rep(5, st(km(1), pace(270)), st(min(2))), st({ type: 'open' })))).toBe('6.3');
   });
   it('rises as the pace gets faster', () => {
     const loads = [400, 330, 270, 240].map((p) => load(st(min(30), pace(p))));
     expect(loads).toEqual([...loads].sort((a, b) => a - b));
+  });
+});
+
+describe('what is shown', () => {
+  const run = { steps: [st(min(60), pace(270))] };
+  const settings = (thresholdPace: number | null, loadOff = false) => ({ thresholdPace, loadOff });
+  it('shows the load once there is a threshold pace', () => {
+    expect(workoutLoadText(run, settings(270))).toBe('Load 10.0');
+    expect(weekLoadText([run, run], settings(270))).toBe('Load 20.0');
+  });
+  it('asks for the threshold pace in each workout, but not in the week’s total', () => {
+    expect(workoutLoadText(run, settings(null))).toBe(SET_THRESHOLD);
+    expect(weekLoadText([run], settings(null))).toBe('');
+  });
+  it('shows nothing when load is turned off, with or without a threshold pace', () => {
+    for (const pace of [null, 270]) expect([workoutLoadText(run, settings(pace, true)), weekLoadText([run], settings(pace, true))]).toEqual(['', '']);
+  });
+  it('doesn’t ask when the workout would have no load anyway', () => {
+    expect(workoutLoadText({ steps: [] }, settings(null))).toBe('');
   });
 });
 
