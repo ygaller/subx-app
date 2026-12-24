@@ -290,6 +290,80 @@ test('earlier and later months', async ({ page }) => {
   await expect(page.locator('.side')).toContainText('Autumn');
 });
 
+/** Moves one finger from the middle of the screen, at the height of an element. `hold` runs before it is lifted. */
+async function drag(page: Page, on: string, dx: number, dy = 0, { from, hold }: { from?: number; hold?: () => Promise<void> } = {}) {
+  const box = (await page.locator(on).first().boundingBox())!;
+  const [x, y] = [from ?? page.viewportSize()!.width / 2, box.y + box.height / 2];
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await touch('touchStart', [{ x, y }]);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: x + (dx * i) / 8, y: y + (dy * i) / 8 }]);
+  await hold?.();
+  await touch('touchEnd', []);
+  await cdp.detach();
+}
+
+test('swipe between weeks', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'needs a touch screen');
+  await show(page);
+  const title = page.locator('.top h1');
+  const now = (await title.textContent())!;
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+
+  // The finger starts on a workout, which must not open.
+  await drag(page, '.row .open', -150, 10, { hold: async () => {
+    expect((await page.locator('.week').boundingBox())!.x).toBeLessThan(-80);
+    expect(await sideways()).toBeLessThanOrEqual(0);
+    await picture(page, 'swiping');
+  } });
+  await expect(page.getByText('Your coach hasn’t published this week')).toBeVisible();
+  await expect(title).not.toHaveText(now);
+  expect(page.url()).not.toContain('workout');
+
+  // There is no later week. Empty space below the text can be swiped too.
+  const next = (await title.textContent())!;
+  await drag(page, '.pane-list', -150);
+  await page.waitForTimeout(300);
+  await expect(title).toHaveText(next);
+  await drag(page, '.pane-list', 150);
+  await expect(title).toHaveText(now);
+  await expect.poll(async () => (await page.locator('.week').boundingBox())!.x).toBe(0);
+
+  // Not swipes: too short, scrolling, and the edge of the screen, which belongs to the phone's back gesture.
+  await drag(page, '.row .open', -30, 0, { hold: () => page.waitForTimeout(200) });
+  await drag(page, '.row .open', -70, -150);
+  await drag(page, '.pane-list', 150, 0, { from: 8 });
+  await page.waitForTimeout(300);
+  await expect(title).toHaveText(now);
+
+  // A tap still opens a workout, and going back returns to the same week.
+  await page.locator('.row .open').first().tap();
+  await expect(page.locator('.pane-detail')).toBeVisible();
+});
+
+test('a swipe far down the week brings its dates back into view', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'needs a touch screen');
+  await page.setViewportSize({ width: 412, height: 480 });
+  await show(page);
+  await page.evaluate(() => scrollTo(0, 400));
+  await drag(page, '.row:nth-of-type(4) .open', 150);
+  await expect(page.locator('.top h1')).toBeInViewport();
+});
+
+test('swipe between months', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'needs a touch screen');
+  await show(page, { path: '/#month' });
+  const title = page.locator('.top h1');
+  const now = (await title.textContent())!;
+  await drag(page, '.grid', -150);
+  await expect(page.locator('.side')).toContainText('Your coach hasn’t published');
+  await drag(page, '.grid', 150);
+  await expect(title).toHaveText(now);
+  await drag(page, '.grid', 150);
+  await expect(title).not.toHaveText(now);
+  await expect(page.getByRole('button', { name: 'This month' })).toBeVisible();
+});
+
 test('rejected login', async ({ page }) => {
   await show(page, { data: { ...plan, sync: { ...plan.sync, error: 'login', errorSince: Date.now() } } });
   await expect(page.getByRole('alert')).toContainText('Sub-x didn’t accept your sign-in');

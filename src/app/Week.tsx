@@ -5,6 +5,7 @@ import { weekLoadText, workoutLoadText } from '../shared/load.ts';
 import { Header } from './Header.tsx';
 import { Icon, Mixed, Profile } from './parts.tsx';
 import { Countdown } from './Races.tsx';
+import { Swipe } from './Swipe.tsx';
 import { type AppState, markSeen, setDone } from './store.ts';
 
 export const dayOf = (w: PlanWorkout) => w.movedTo ?? w.date;
@@ -62,47 +63,51 @@ export function Week({ state, first, today, now, selected, onWeek, onOpen, onMon
 
   const totals = [weekLoadText(workouts, plan.settings), weekDistance(workouts, basePace)].filter(Boolean).join(' · ');
 
+  const onPrev = first > earliest ? () => onWeek(addDays(first, -7)) : undefined;
+  const onNext = first < latest ? () => onWeek(addDays(first, 7)) : undefined;
+
   return (
     <>
       <Header state={state} now={now} title={weekLabel(first, last)} count={count} totals={totals} unit="week" view="week"
-        onPrev={first > earliest ? () => onWeek(addDays(first, -7)) : undefined}
-        onNext={first < latest ? () => onWeek(addDays(first, 7)) : undefined}
+        onPrev={onPrev} onNext={onNext}
         onCurrent={first === current ? undefined : () => onWeek(current)}
         onView={onMonth} onRaces={onRaces} onSettings={onSettings} />
-      <Countdown plan={plan} first={first} today={today} onRaces={onRaces} />
-      {(planned || races.length > 0) && (
-        <ul className="week">
-          {Array.from({ length: 7 }, (_, i) => addDays(first, i)).map((day) => {
-            const rows = workouts.filter((w) => dayOf(w) === day);
-            const gone = removed.filter((r) => r.date === day);
-            const racing = races.filter((r) => r.date === day);
-            return [
-              ...racing.map((r) => (
-                <li key={r.id} className="off race">
-                  <span>{weekday(day, 'short')}</span><span>{dayNumber(day)}</span><Icon name="flag" />
-                  <button className="plain grow" onClick={onRaces}><bdi>{r.name}</bdi>{r.distance && <span className="sum"> {r.distance} km</span>}</button>
-                </li>
-              )),
-              ...rows.map((w) => <Row key={w.key} w={w} today={today} scale={scale} basePace={basePace} load={workoutLoadText(w, plan.settings)} selected={w.key === selected} onOpen={() => onOpen(w.key)} />),
-              ...gone.map((r) => (
-                <li key={r.key} className="off gone">
-                  <span>{weekday(day, 'short')}</span><span>{dayNumber(day)}</span>
-                  <span className="grow">Your coach removed <bdi>{r.name || 'a workout'}</bdi></span>
-                  <button className="btn small" onClick={() => void markSeen(r.key, r.at)}>Got it</button>
-                </li>
-              )),
-              planned && !rows.length && !gone.length && !racing.length && <li key={day} className="off"><span>{weekday(day, 'short')}</span><span>{dayNumber(day)}</span><span>Rest</span></li>,
-            ];
-          })}
-        </ul>
-      )}
-      {!planned && (
-        <div className="none">
-          {last < today
-            ? <h2>No workouts this week</h2>
-            : <><h2>Your coach hasn’t published this week</h2><p>It will appear here when it’s ready.</p></>}
-        </div>
-      )}
+      <Swipe onPrev={onPrev} onNext={onNext}>
+        <Countdown plan={plan} first={first} today={today} onRaces={onRaces} />
+        {(planned || races.length > 0) && (
+          <ul className="week">
+            {Array.from({ length: 7 }, (_, i) => addDays(first, i)).map((day) => {
+              const rows = workouts.filter((w) => dayOf(w) === day);
+              const gone = removed.filter((r) => r.date === day);
+              const racing = races.filter((r) => r.date === day);
+              return [
+                ...racing.map((r) => (
+                  <li key={r.id} className="off race">
+                    <span>{weekday(day, 'short')}</span><span>{dayNumber(day)}</span><Icon name="flag" />
+                    <button className="plain grow" onClick={onRaces}><bdi>{r.name}</bdi>{r.distance && <span className="sum"> {r.distance} km</span>}</button>
+                  </li>
+                )),
+                ...rows.map((w) => <Row key={w.key} w={w} today={today} scale={scale} basePace={basePace} load={workoutLoadText(w, plan.settings)} selected={w.key === selected} onOpen={() => onOpen(w.key)} />),
+                ...gone.map((r) => (
+                  <li key={r.key} className="off gone">
+                    <span>{weekday(day, 'short')}</span><span>{dayNumber(day)}</span>
+                    <span className="grow">Your coach removed <bdi>{r.name || 'a workout'}</bdi></span>
+                    <button className="btn small" onClick={() => void markSeen(r.key, r.at)}>Got it</button>
+                  </li>
+                )),
+                planned && !rows.length && !gone.length && !racing.length && <li key={day} className="off"><span>{weekday(day, 'short')}</span><span>{dayNumber(day)}</span><span>Rest</span></li>,
+              ];
+            })}
+          </ul>
+        )}
+        {!planned && (
+          <div className="none">
+            {last < today
+              ? <h2>No workouts this week</h2>
+              : <><h2>Your coach hasn’t published this week</h2><p>It will appear here when it’s ready.</p></>}
+          </div>
+        )}
+      </Swipe>
     </>
   );
 }

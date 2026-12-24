@@ -125,12 +125,14 @@ dialog h2{font-size:1.25rem}
 .notice{position:fixed;left:50%;bottom:6.5rem;transform:translateX(-50%);background:var(--ink);color:var(--ground);padding:.625rem 1rem;border-radius:8px;width:max-content;max-width:90vw}
 .notice:empty{display:none}
 
+.swipe{overflow-x:clip}
+.pane-list,.month{min-height:100dvh}
 .pane-detail{display:none}
 .show-detail .pane-list{display:none}
 .show-detail .pane-detail{display:block}
 @media(min-width:900px){
   .panes{display:grid;grid-template-columns:minmax(400px,5fr) 7fr;height:100vh}
-  .pane-list,.show-detail .pane-list{display:block;overflow:auto;border-inline-end:1px solid var(--line)}
+  .pane-list,.show-detail .pane-list{display:block;min-height:0;overflow:auto;border-inline-end:1px solid var(--line)}
   .pane-detail{display:block;overflow:auto;background:var(--surface)}
   .detail{padding:2rem 3rem;max-width:46rem;min-height:0}
   .detail .bar .icon{display:none}

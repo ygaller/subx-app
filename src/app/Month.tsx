@@ -6,6 +6,7 @@ import { countdown, weeksText } from '../shared/races.ts';
 import { Header } from './Header.tsx';
 import { Icon, Mixed, Profile } from './parts.tsx';
 import { raceDetails } from './Races.tsx';
+import { Swipe } from './Swipe.tsx';
 import { type AppState, markSeen, setDone } from './store.ts';
 import { dayOf } from './Week.tsx';
 
@@ -72,18 +73,22 @@ export function Month({ state, month, today, now, selected, onMonth, onSelect, o
   const day = selected && days.includes(selected) ? selected : busy.find((d) => d >= today) ?? busy[0];
   const name = monthLabel(month, today);
 
+  const onPrev = month > earliest ? () => onMonth(addMonths(month, -1)) : undefined;
+  const onNext = month < latest ? () => onMonth(addMonths(month, 1)) : undefined;
+
   return (
     <div className="month">
       <main>
         <Header state={state} now={now} title={name} count={count} unit="month" view="month"
-          onPrev={month > earliest ? () => onMonth(addMonths(month, -1)) : undefined}
-          onNext={month < latest ? () => onMonth(addMonths(month, 1)) : undefined}
+          onPrev={onPrev} onNext={onNext}
           onCurrent={month === current ? undefined : () => onMonth(current)}
           onView={onWeek} onRaces={onRaces} onSettings={onSettings} />
-        <div className="grid">
-          {days.slice(0, 7).map((d) => <div key={d} className="dow">{weekday(d, 'short')}</div>)}
-          {days.map((d) => <Cell key={d} day={d} month={month} today={today} workouts={on(d)} removed={gone(d)} races={racing(d)} weeks={weeksAt(d)} basePace={basePace} selected={d === day} onSelect={() => onSelect(d)} />)}
-        </div>
+        <Swipe onPrev={onPrev} onNext={onNext}>
+          <div className="grid">
+            {days.slice(0, 7).map((d) => <div key={d} className="dow">{weekday(d, 'short')}</div>)}
+            {days.map((d) => <Cell key={d} day={d} month={month} today={today} workouts={on(d)} removed={gone(d)} races={racing(d)} weeks={weeksAt(d)} basePace={basePace} selected={d === day} onSelect={() => onSelect(d)} />)}
+          </div>
+        </Swipe>
         <div className="key legend"><span><i className="easy" />Easy</span><span><i className="steady" />Steady</span><span><i className="hard" />Hard</span></div>
       </main>
       <section className="side" aria-label="Selected day">
