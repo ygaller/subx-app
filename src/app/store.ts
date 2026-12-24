@@ -223,10 +223,12 @@ export async function enter(email: string, password: string): Promise<string> {
       const res = await send(token, 'POST', 'start', { timeZone }).catch(() => { throw new SessionError('offline'); });
       if (!res.ok) throw new SessionError('failed');
       // Someone else's changes must never be sent to this account.
-      if (localStorage.getItem(ACCOUNT) !== account) {
+      const previous = localStorage.getItem(ACCOUNT);
+      if (previous !== account) {
         saved = null;
         localStorage.removeItem(PLAN);
-        dropQueue();
+        // Without a previous account they come from the app-key version. The server ignores workouts it doesn't know.
+        if (previous) dropQueue();
         localStorage.setItem(ACCOUNT, account);
       }
     });

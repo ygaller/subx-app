@@ -1,4 +1,4 @@
-# Shared app, part 1: sign-in and storage per runner
+# Shared app: sign-in, storage per runner, notifications and the move
 
 **Spec:** `docs/superpowers/specs/2026-12-24-shared-app-design.md`. **Screens:** `docs/mockups/shared.html`.
 
@@ -27,6 +27,11 @@ Built on the `shared-app` branch. The live app keeps running from `main` until t
 3. **Separation tests:** the real server with stand-ins for Google and sub-x, two runners on every route, and
    expired, altered, foreign and swapped tokens.
 
-## Later parts
+4. **Notifications:** the server wakes the phone at its check times with an empty message. `sw.ts` renews the session,
+   checks the plan and keeps one notification. `check.ts` decides what it says.
+5. **Moving the owner's data:** `old.ts`, temporary. The first sign-in on a device that was unlocked with the app key
+   copies the old database into the runner's own. The old one keeps its copy until the owner has checked the result.
 
-Notifications (after the locked-phone test), moving the owner's data, security review, trial.
+## Later
+
+Security review, publishing over the current app with the owner's go-ahead, deleting the old data and secrets, trial.
