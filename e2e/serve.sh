@@ -6,7 +6,4 @@ state=.wrangler/e2e
 rm -rf "$state" && mkdir -p "$state"
 node e2e/keys.ts
 npx vite build
-# The app-key version's database, with invented data to move.
-npx wrangler d1 migrations apply old --config e2e/wrangler.jsonc --local --persist-to "$state/data"
-npx wrangler d1 execute old --config e2e/wrangler.jsonc --local --persist-to "$state/data" --file e2e/old.sql
-exec npx wrangler dev --config e2e/wrangler.jsonc --port 8798 --persist-to "$state/data" --var APP_KEY:invented-old-app-key-0123
+exec npx wrangler dev --config e2e/wrangler.jsonc --port 8798 --persist-to "$state/data"

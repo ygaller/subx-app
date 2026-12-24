@@ -10,8 +10,6 @@
   // Requests carry sign-in tokens and plans, so nothing is logged.
   "observability": { "enabled": false },
   "assets": { "directory": "dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/calendar/*"] },
-  // Temporary: the app-key version's database, until the owner's data has moved. See src/worker/old.ts.
-  "d1_databases": [{ "binding": "OLD_DB", "database_name": "subx-app", "migrations_dir": "migrations" }],
   "durable_objects": { "bindings": [{ "name": "RUNNER", "class_name": "Runner" }, { "name": "DIRECTORY", "class_name": "Directory" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Runner", "Directory"] }]
 }

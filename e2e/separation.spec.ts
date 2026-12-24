@@ -1,6 +1,5 @@
 import { type APIRequestContext, expect, test } from '@playwright/test';
 import type { Plan } from '../src/shared/api.ts';
-import { createHmac } from 'node:crypto';
 import { mint } from './keys.ts';
 
 const ORIGIN = 'http://localhost:8798';
@@ -195,33 +194,4 @@ test('new data survives an alarm right after signing in', async ({ request }) =>
   const { path } = (await (await a.call('POST', '/api/calendar', {})).json()) as { path: string };
   await request.get(`/test/alarm?calendar=${path.slice(10, -4)}`);
   expect((await a.call('GET', '/api/plan')).status()).toBe(200);
-});
-
-test('the app-key version’s data moves once, to the account on an unlocked device', async ({ request }) => {
-  const cookie = (expires: number, key = 'invented-old-app-key-0123') =>
-    `__Host-session=${expires}.${createHmac('sha256', `invented-session-secret.${key}`).update(String(expires)).digest('hex')}`;
-  const later = Date.now() + 86_400_000;
-  const start = async (cookies?: string) => {
-    const r = await runner(request, { ready: false });
-    expect((await r.call('POST', '/api/start', { timeZone: 'Asia/Jerusalem' }, cookies ? { cookie: cookies } : {})).status()).toBe(200);
-    return r;
-  };
-  // Signing in alone, or with a wrong or old cookie, moves nothing.
-  for (const c of [undefined, cookie(later, 'another-key-0123456789'), cookie(Date.now() - 1), `__Host-session=${later}.${'0'.repeat(64)}`]) {
-    expect((await (await start(c)).plan()).workouts).toEqual([]);
-  }
-  const calendar = `/calendar/${'invented-old-calendar-link-000000000000000-'}.ics`;
-  expect((await request.get(calendar)).status()).toBe(404);
-  const owner = await start(`theme=dark; ${cookie(later)}`);
-  expect(await (await request.get(calendar)).text()).toContain('Moved over');
-  const plan = await owner.plan();
-  expect(plan.workouts).toHaveLength(1);
-  expect(plan.workouts[0]).toMatchObject({ key: 'old-key', name: 'Moved over', done: true, movedTo: expect.any(String), garmin: { result: 'sent', at: 70 }, change: { at: 50, before: { name: 'Before' } } });
-  expect(plan).toMatchObject({ trackedFrom: '2026-12-13', sync: { lastSuccess: 60 }, settings: { timeZone: 'Europe/Paris', weekStart: 1 } });
-
-  // Later changes stay when the owner signs in on another unlocked device, and nobody else gets a copy.
-  await owner.call('POST', '/api/state', { key: 'old-key', at: Date.now(), done: false });
-  await owner.call('POST', '/api/start', { timeZone: 'Asia/Jerusalem' }, { cookie: cookie(later) });
-  expect((await owner.plan()).workouts[0]!.done).toBe(false);
-  expect((await (await start(cookie(later))).plan()).workouts).toEqual([]);
 });

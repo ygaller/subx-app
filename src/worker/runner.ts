@@ -2,7 +2,6 @@ import { DurableObject } from 'cloudflare:workers';
 import { hasDatabase, migrate, openDatabase } from './database.ts';
 import { hash } from './directory.ts';
 import type { Env } from './index.ts';
-import { type OldData, receiveOld } from './old.ts';
 import { app } from './routes.ts';
 import { wake } from './push.ts';
 import { type Checks, nextWake } from '../shared/schedule.ts';
@@ -48,15 +47,6 @@ export class Runner extends DurableObject<Env> {
     }, this.ctx as unknown as ExecutionContext);
     if (this.ready && token) await this.used();
     return response;
-  }
-
-  /** Temporary, see old.ts. */
-  async receive(data: OldData) {
-    await receiveOld(this.DB, data);
-    // The link already added to a calendar app keeps working.
-    const row = await this.DB.prepare('SELECT calendar_token FROM settings').first<{ calendar_token: string | null }>();
-    if (row?.calendar_token) await this.directory.addCalendar(await hash(row.calendar_token), this.ctx.id.toString());
-    await this.schedule();
   }
 
   private create() {

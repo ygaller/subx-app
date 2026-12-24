@@ -1,5 +1,4 @@
 import { Directory, hash } from './directory.ts';
-import { moveOnce, wasUnlocked } from './old.ts';
 import { Runner } from './runner.ts';
 import { verifyToken } from './verify.ts';
 
@@ -8,9 +7,6 @@ export { Directory, Runner };
 export interface Env {
   RUNNER: DurableObjectNamespace<Runner>;
   DIRECTORY: DurableObjectNamespace<Directory>;
-  /** Temporary, see old.ts. */
-  OLD_DB?: D1Database;
-  APP_KEY?: string;
 }
 
 const MAX_BODY = 16_384;
@@ -45,13 +41,7 @@ export default {
       const account = token && (await verifyToken(token));
       if (!account) return reply({ error: 'signed-out' }, 401);
       if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY) return reply({ error: 'too-large' }, 413);
-      const runner = await runnerFor(env, account);
-      const response = await runner.fetch(request);
-      const { OLD_DB, APP_KEY } = env;
-      if (pathname === '/api/start' && response.ok && OLD_DB && APP_KEY && (await wasUnlocked(OLD_DB, APP_KEY, request.headers.get('cookie') ?? ''))) {
-        await moveOnce(OLD_DB, async (data) => runner.receive(data));
-      }
-      return response;
+      return await (await runnerFor(env, account)).fetch(request);
     } catch {
       return reply({ error: 'server' }, 500);
     }
