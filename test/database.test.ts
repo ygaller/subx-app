@@ -34,3 +34,11 @@ it('adds the threshold pace to a runner who already has settings and races', () 
   expect(db.prepare('SELECT week_start, threshold_pace FROM settings').all()).toMatchObject([{ week_start: 1, threshold_pace: null }]);
   expect(db.prepare('SELECT id FROM races').all()).toMatchObject([{ id: 'a' }]);
 });
+
+it('leaves load on for a runner who already set a threshold pace', () => {
+  const { db, storage } = released(3);
+  db.exec('UPDATE settings SET threshold_pace = 270');
+  migrate(storage);
+  migrate(storage);
+  expect(db.prepare('SELECT threshold_pace, load_off FROM settings').all()).toMatchObject([{ threshold_pace: 270, load_off: 0 }]);
+});

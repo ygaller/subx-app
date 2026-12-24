@@ -1,7 +1,7 @@
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { mint } from './keys.ts';
 
-const row = (page: Page, name: string) => page.locator('.row', { hasText: name });
+const row = (page: Page, name: string) => page.locator('.row', { has: page.locator('.name', { hasText: name }) });
 const tick = (page: Page, name: string) => row(page, name).locator('.tick');
 const saved = (page: Page) => page.waitForFunction(() => (localStorage.getItem('queue-v1') ?? '[]') === '[]');
 const PASSWORD = 'invented-PASSWORD-1';
@@ -110,7 +110,7 @@ test('refresh, then sign out', async ({ browser }) => {
   await page.goBack();
   await page.getByRole('button', { name: 'Check for updates' }).click();
   await expect(page.getByRole('status')).toContainText('Already checked in the last minute');
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByLabel('Password')).toBeVisible();
   expect(await page.evaluate(() => [localStorage.getItem('plan-v1'), localStorage.getItem('account-v1')])).toEqual([null, null]);
@@ -155,7 +155,7 @@ test('when the session ends, waiting ticks survive for the same person only', as
 test('deleting data signs out every device', async ({ browser }) => {
   const { page, name, problems } = await signedIn(browser);
   const other = await signedIn(browser, name);
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Delete my data' }).click();
   await expect(page.getByRole('button', { name: 'Keep my data' })).toBeFocused();
   await page.screenshot({ path: 'test-results/pictures/delete.png' });
@@ -172,7 +172,7 @@ test('deleting data signs out every device', async ({ browser }) => {
 test('a wake-up checks the plan by itself and keeps one notification', async ({ browser }) => {
   const { page, context, google, own, problems } = await signedIn(browser);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Plan change notifications').click();
   await expect(page.getByRole('status')).toHaveText('Notifications are on');
 
@@ -230,7 +230,7 @@ test('a forgotten tab can’t bring one person’s plan to the next', async ({ b
   await forgotten.goto('/');
   await row(forgotten, 'Zones').waitFor();
 
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByLabel('Email').waitFor();
   const next = newName();

@@ -125,7 +125,7 @@ it('saves settings', async () => {
   expect((await call('PUT', '/api/settings', { body: { checks: '2' } })).status).toBe(400);
   expect((await call('PUT', '/api/settings', { body: { weekStart: 9 } })).status).toBe(400);
   expect((await call('PUT', '/api/settings', { body: { timeZone: 'Mars/Base' } })).status).toBe(400);
-  expect((await plan()).settings).toEqual({ weekStart: 1, timeZone: 'Europe/Paris', checks: 'h', thresholdPace: null });
+  expect((await plan()).settings).toEqual({ weekStart: 1, timeZone: 'Europe/Paris', checks: 'h', thresholdPace: null, loadOff: false });
 });
 
 it('saves, keeps and clears the threshold pace', async () => {
@@ -135,6 +135,17 @@ it('saves, keeps and clears the threshold pace', async () => {
   for (const thresholdPace of [0, 119, 901, 270.5, '270', true]) expect(await put({ thresholdPace })).toBe(400);
   expect([await put({ weekStart: 1 }), await saved()]).toEqual([200, 270]);
   expect([await put({ thresholdPace: null }), await saved()]).toEqual([200, null]);
+});
+
+it('turns load off and on without losing the threshold pace', async () => {
+  const put = async (body: unknown) => (await call('PUT', '/api/settings', { body })).status;
+  await put({ thresholdPace: 270 });
+  expect(await put({ loadOff: true })).toBe(200);
+  expect(await put({ weekStart: 1 })).toBe(200);
+  expect((await plan()).settings).toMatchObject({ thresholdPace: 270, loadOff: true });
+  for (const loadOff of [1, 'true', null]) expect(await put({ loadOff })).toBe(400);
+  expect(await put({ loadOff: false })).toBe(200);
+  expect((await plan()).settings).toMatchObject({ thresholdPace: 270, loadOff: false });
 });
 
 it('keeps at most ten devices, the newest ones', async () => {

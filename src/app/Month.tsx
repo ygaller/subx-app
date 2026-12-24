@@ -1,7 +1,7 @@
 import type { Plan, PlanWorkout, Race } from '../shared/api.ts';
 import { addDays, addMonths, monthDays, monthStart, weekStart } from '../shared/dates.ts';
 import { dayNumber, estimate, findBasePace, monthLabel, summarize, totalText, weekday, wholeKm } from '../shared/format.ts';
-import { loadText } from '../shared/load.ts';
+import { workoutLoadText } from '../shared/load.ts';
 import { countdown, weeksText } from '../shared/races.ts';
 import { Header } from './Header.tsx';
 import { Icon, Mixed, Profile } from './parts.tsx';
@@ -50,7 +50,7 @@ export function Month({ state, month, today, now, selected, onMonth, onSelect, o
 }) {
   const plan = state.plan!;
   const basePace = findBasePace(plan.workouts);
-  const totals = (w: PlanWorkout) => [w.steps.length > 1 && totalText(w.steps, basePace), loadText([w], plan.settings.thresholdPace)].filter(Boolean).join(' · ');
+  const totals = (w: PlanWorkout) => [w.steps.length > 1 && totalText(w.steps, basePace), workoutLoadText(w, plan.settings)].filter(Boolean).join(' · ');
   const days = monthDays(month, plan.settings.weekStart);
   const on = (day: string) => plan.workouts.filter((w) => dayOf(w) === day);
   const gone = (day: string) => plan.removed.filter((r) => r.date === day);

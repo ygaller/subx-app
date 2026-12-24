@@ -117,6 +117,8 @@ dialog h2{font-size:1.25rem}
 .field select,.field input[type=time]{min-height:44px;border:1px solid var(--edge);border-radius:8px;background:var(--surface);padding:0 .5rem}
 .field .pace{display:flex;align-items:center;gap:.5rem;color:var(--quiet)}
 .field .pace input{width:5rem;min-height:44px;border:1px solid var(--edge);border-radius:8px;background:var(--surface);color:var(--ink);padding:0 .5rem}
+.field .pace input:disabled{opacity:.55}
+.field .check{display:flex;align-items:center;gap:.5rem;min-height:44px}
 .field .error{flex-basis:100%;color:var(--alert)}
 .field .error:empty{display:none}
 .field input[type=checkbox]{width:28px;height:28px;accent-color:var(--action)}

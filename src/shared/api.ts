@@ -50,7 +50,7 @@ export interface Plan {
   /** First day covered by regular checks. Earlier workouts were loaded as history. */
   trackedFrom: string | null;
   sync: { lastSuccess: number | null; error: string | null; errorSince: number | null };
-  settings: { timeZone: string | null; weekStart: number; checks: Checks; /** Seconds per km. */ thresholdPace: number | null };
+  settings: { timeZone: string | null; weekStart: number; checks: Checks; /** Seconds per km. */ thresholdPace: number | null; /** The runner doesn't want to see load. */ loadOff: boolean };
 }
 
 /** One tick or move. `at` decides which one wins, separately for each field. */
