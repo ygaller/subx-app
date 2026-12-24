@@ -1,9 +1,9 @@
 import { addDays } from '../shared/dates.ts';
 import { type ErrorKind, hasGarmin, postGarminSync, SubxError } from './subx/client.ts';
 import { findRecord } from './subx/normalize.ts';
-import { BOT_CHECK_WAIT, contentJson, fetchRaw, signInWithKey, type SyncEnv } from './sync.ts';
+import { contentJson, fetchRaw, type SyncEnv } from './sync.ts';
 
-export type GarminResult = 'sent' | 'unknown' | 'failed' | 'busy' | 'missing' | 'plan-changed' | 'not-connected' | 'not-set-up' | ErrorKind;
+export type GarminResult = 'sent' | 'unknown' | 'failed' | 'busy' | 'missing' | 'plan-changed' | 'not-connected' | ErrorKind;
 
 const MAX_RUN = 5 * 60_000;
 
@@ -12,8 +12,7 @@ export async function sendToGarmin(
   env: SyncEnv, key: string,
   { now = Date.now(), fetcher = ((input, init) => fetch(input, init)) as typeof fetch } = {},
 ): Promise<GarminResult> {
-  const { DB, SUBX_EMAIL: email, SUBX_PASSWORD: password } = env;
-  if (!email || !password) return 'not-set-up';
+  const { DB, token } = env;
   const stored = await DB.prepare('SELECT subx_id, date, content FROM workouts WHERE key = ? AND removed = 0').bind(key).first<{ subx_id: string; date: string; content: string }>();
   if (!stored) return 'missing';
 
@@ -24,9 +23,6 @@ export async function sendToGarmin(
   if (claim.meta.changes === 0) return 'busy';
 
   try {
-    const state = (await DB.prepare('SELECT api_key, retry_after FROM sync_state').first<{ api_key: string | null; retry_after: number }>())!;
-    if (state.retry_after > now) return 'bot-check';
-    const token = await signInWithKey(DB, fetcher, state.api_key, email, password);
     if (!(await hasGarmin(fetcher, token))) return 'not-connected';
     const found = findRecord(await fetchRaw(fetcher, token, stored.date, addDays(stored.date, 1)), stored.subx_id);
     // Send only what the user is looking at.
@@ -40,7 +36,6 @@ export async function sendToGarmin(
     return result;
   } catch (e) {
     if (!(e instanceof SubxError)) throw e;
-    if (e.kind === 'bot-check') await DB.prepare('UPDATE sync_state SET retry_after = ?').bind(now + BOT_CHECK_WAIT).run();
     return e.kind;
   } finally {
     await DB.prepare('UPDATE garmin_sends SET sending_since = 0 WHERE key = ?').bind(key).run();

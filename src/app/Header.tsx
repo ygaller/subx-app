@@ -6,10 +6,9 @@ function Banner({ state, now }: { state: AppState; now: number }) {
   const { error, errorSince } = state.plan!.sync;
   const banner = (title: string, text: string) => <div className="banner" role="alert"><strong>{title}</strong>{text}</div>;
   if (state.offline) return banner('You’re offline', 'This is your saved plan. Changes you make here will sync later.');
-  if (state.loginMissing) return banner('The sub-x login isn’t set up yet', 'Add it in your Cloudflare settings, then refresh.');
-  if (error === 'login') return banner('Sub-x didn’t accept the login', 'You’re seeing your saved plan. Update the password in your Cloudflare settings, then refresh.');
-  if (error === 'bot-check') return banner('Sub-x is blocking automatic checks for now', 'You’re seeing your saved plan. The app will try again in about an hour.');
-  if (error && errorSince && now - errorSince > 86_400_000) return banner('Sub-x hasn’t answered for a day', 'You’re seeing your saved plan. The app keeps trying every hour.');
+  if (error === 'login') return banner('Sub-x didn’t accept your sign-in', 'You’re seeing your saved plan. Sign out in Settings, then sign in again.');
+  if (error === 'bot-check') return banner('Sub-x is blocking automatic checks for now', 'You’re seeing your saved plan. Try again in about an hour.');
+  if (error && errorSince && now - errorSince > 86_400_000) return banner('Sub-x hasn’t answered for a day', 'You’re seeing your saved plan. The app tries again each time you open it.');
   return null;
 }
 

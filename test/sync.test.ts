@@ -6,7 +6,6 @@ import { envelope, rawWorkout } from './fixtures.ts';
 
 const NOW = Date.parse('2026-12-23T10:00:00Z');
 const HOUR = 3_600_000;
-const KEY = 'AI' + 'za' + 'x'.repeat(35);
 const mon = (id: string, name = 'Easy') => rawWorkout(id, '2026-12-20T22:00:00.000Z', { workoutName: name });
 const thu = (id: string) => rawWorkout(id, '2026-12-23T22:00:00.000Z');
 const nextMon = (id: string) => rawWorkout(id, '2026-12-27T22:00:00.000Z');
@@ -20,9 +19,6 @@ const json = (body: unknown, status = 200, headers = {}) => new Response(JSON.st
 const fetcher = (async (input: RequestInfo | URL) => {
   const url = String(input);
   calls.push(new URL(url).pathname);
-  if (url.includes('signInWithPassword')) return json({ idToken: 'token' });
-  if (url.endsWith('.js')) return new Response(KEY);
-  if (url.includes('www.sub.cx')) return new Response('/static/js/main.abc.js');
   return plan(url);
 }) as typeof fetch;
 
@@ -35,7 +31,7 @@ const changes = async () => (await rows<{ kind: string; key: string }>('SELECT k
 beforeEach(async () => {
   const DB = await database.reset();
   await DB.prepare("UPDATE settings SET time_zone = 'Asia/Jerusalem'").run();
-  env = { DB, SUBX_EMAIL: 'me@example.com', SUBX_PASSWORD: 'secret-pass' };
+  env = { DB, token: 'token' };
   calls = [];
   returns(mon('a'), thu('b'));
 });
@@ -90,18 +86,13 @@ describe('syncPlan', () => {
     expect(await live()).toEqual(['old', 'a']);
   });
 
-  it('waits an hour when earlier months meet a bot check', async () => {
-    let requests = 0;
-    plan = () => (++requests === 2 ? json({}, 429, { 'cf-mitigated': 'challenge' }) : json(envelope([mon('a')])));
-    expect(await sync()).toBe('synced');
-    expect(await sync(0.5)).toBe('skipped');
+  it('reports a bot check while loading earlier months, and keeps the plan', async () => {
+    let n = 0;
+    plan = () => (n++ ? json({}, 429, { 'cf-mitigated': 'challenge' }) : json(envelope([mon('a'), thu('b')])));
+    expect(await sync()).toBe('bot-check');
+    expect(await live()).toEqual(['a', 'b']);
+    returns(mon('a'), thu('b'));
     expect(await sync(1)).toBe('synced');
-  });
-
-  it('does nothing until the login and time zone are known', async () => {
-    await env.DB.prepare('UPDATE settings SET time_zone = NULL').run();
-    expect(await sync()).toBe('not-set-up');
-    expect(calls).toEqual([]);
   });
 
   it('records what the coach changed', async () => {
@@ -194,27 +185,11 @@ describe('syncPlan', () => {
     expect(await rows('SELECT error, error_since FROM sync_state')).toEqual([{ error: null, error_since: null }]);
   });
 
-  it('waits an hour after a bot check', async () => {
-    plan = () => json({}, 429, { 'cf-mitigated': 'challenge' });
-    await sync();
-    calls = [];
-    expect(await sync(0.9)).toBe('skipped');
-    expect(calls).toEqual([]);
-    expect(await sync(1)).toBe('bot-check');
-  });
-
   it('syncs at most once a minute, and only once at a time', async () => {
     const both = await Promise.all([sync(), sync()]);
     expect(both.sort()).toEqual(['skipped', 'synced']);
     expect(await sync(0.01)).toBe('skipped');
     expect(await sync(0.02)).toBe('synced');
-  });
-
-  it('reads the sign-in key from the site only once', async () => {
-    await sync();
-    calls = [];
-    await sync(1);
-    expect(calls).toEqual(['/v1/accounts:signInWithPassword', '/workout/getWorkouts']);
   });
 
   it('never stores the login or token', async () => {

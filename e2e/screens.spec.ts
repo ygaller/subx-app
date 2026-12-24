@@ -9,8 +9,16 @@ async function show(page: Page, { data = plan, theme = 'dark', path = '/' }: { d
   page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
   page.on('pageerror', (e) => problems.push(e.message));
   await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
+  // Signed in already. What Google and the server answer is invented.
+  await page.route('https://securetoken.googleapis.com/**', (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { id_token: 'x', refresh_token: 'y', expires_in: '3600' } }));
+  await page.goto('/manifest.webmanifest');
+  await page.evaluate(() => new Promise<void>((done) => {
+    const open = indexedDB.open('session', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('session').put({ key: 'k', refresh: 'r', account: 'a' }, 'current');
+    open.onsuccess = () => { open.result.close(); done(); };
+  }));
   await page.route('**/api/plan', (r) => r.fulfill({ json: data }));
-  await page.route(/\/api\/(state|seen|settings|lock)$/, (r) => r.fulfill({ json: { ok: true } }));
+  await page.route(/\/api\/(state|seen|settings)$/, (r) => r.fulfill({ json: { ok: true } }));
   await page.route('**/api/refresh', (r) => r.fulfill({ json: { result: 'synced' } }));
   await page.goto(path);
   await page.locator('.panes, .settings, .month').first().waitFor();
@@ -123,35 +131,6 @@ for (const palette of ['earth', 'blue'] as const) {
   }
 }
 
-test('turn notifications on, test them, change quiet hours and turn them off', async ({ page }) => {
-  // The real notification service isn't available in tests, so the browser's side is replaced.
-  await page.addInitScript(() => {
-    let on: object | null = null;
-    const subscription = { endpoint: 'https://push.example.com/1', toJSON: () => ({ endpoint: 'https://push.example.com/1', keys: {} }), unsubscribe: async () => { on = null; return true; } };
-    const registration = { pushManager: { getSubscription: async () => on, subscribe: async () => (on = subscription) } };
-    Object.defineProperty(navigator, 'serviceWorker', { value: { ready: Promise.resolve(registration), getRegistration: async () => registration, register: async () => registration } });
-    Object.defineProperty(window, 'Notification', { value: { permission: 'default', requestPermission: async () => 'granted' } });
-    Object.defineProperty(window, 'PushManager', { value: class {} });
-  });
-  const calls: string[] = [];
-  await page.route(/\/api\/push/, (r) => { calls.push(`${r.request().method()} ${new URL(r.request().url()).pathname}`); return r.fulfill({ json: { publicKey: 'x', sent: true } }); });
-  await show(page, { path: '/#settings' });
-  const toggle = page.getByLabel('Plan change notifications');
-  await expect(toggle).not.toBeChecked();
-  await toggle.click();
-  await expect(toggle).toBeChecked();
-  await page.getByRole('button', { name: 'Send a test notification' }).click();
-  await expect(page.getByRole('status')).toHaveText('Test notification sent');
-  await picture(page, 'alerts');
-  const saved = page.waitForRequest((r) => r.method() === 'PUT');
-  await page.getByLabel('Quiet from').fill('23:00');
-  await page.getByLabel('Quiet until').focus();
-  expect((await saved).postDataJSON()).toEqual({ quietFrom: '23:00' });
-  await toggle.click();
-  await expect(toggle).not.toBeChecked();
-  expect(calls).toEqual(['GET /api/push', 'POST /api/push', 'POST /api/push/test', 'DELETE /api/push']);
-});
-
 test('a notification opens its week or workout', async ({ page }) => {
   await show(page, { path: `/#week%2F${plan.workouts[0]!.date}` });
   await expect(page.locator('.week')).toContainText('Autumn');
@@ -249,7 +228,7 @@ test('earlier and later months', async ({ page }) => {
 
 test('rejected login', async ({ page }) => {
   await show(page, { data: { ...plan, sync: { ...plan.sync, error: 'login', errorSince: Date.now() } } });
-  await expect(page.getByRole('alert')).toContainText('Sub-x didn’t accept the login');
+  await expect(page.getByRole('alert')).toContainText('Sub-x didn’t accept your sign-in');
   await picture(page, 'login-problem');
 });
 

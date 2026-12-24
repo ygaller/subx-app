@@ -1,16 +1,20 @@
 import { Hono, type Context } from 'hono';
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { Plan, PlanWorkout, Snapshot } from '../shared/api.ts';
 import { addDays, utcDate, weekStart } from '../shared/dates.ts';
 import type { WorkoutContent } from '../shared/plan.ts';
-import { COOKIE, COOKIE_OPTIONS, createSession, isUsableKey, isValidSession, tryKey } from './auth.ts';
-import { buildCalendar, calendarPath, isCalendarToken } from './calendar.ts';
+import { buildCalendar, calendarToken, isCalendarToken } from './calendar.ts';
 import { sendToGarmin, sentJson } from './garmin.ts';
-import { deliver, pushKeys, removeSubscription, saveSubscription } from './push.ts';
 import { syncPlan, type SyncEnv } from './sync.ts';
 
 export interface AppEnv extends SyncEnv {
-  APP_KEY?: string;
+  /** False before the first sign-in and after "Delete my data". */
+  exists(): boolean;
+  create(): void;
+  erase(): Promise<void>;
+  /** sub-x showed a bot check recently, to anyone. */
+  paused(): Promise<boolean>;
+  pause(): Promise<void>;
+  listCalendar(current: string, previous: string | null): Promise<void>;
 }
 
 const HISTORY_DAYS = 26 * 7;
@@ -21,11 +25,9 @@ app.onError((_e, c) => c.json({ error: 'server' }, 500));
 
 app.use('/api/*', async (c, next) => {
   c.header('cache-control', 'no-store');
-  const key = c.env.APP_KEY;
-  if (!isUsableKey(key)) return c.json({ error: 'not-set-up' }, 503);
-  const open = c.req.path === '/api/unlock';
-  if (!open && !(await isValidSession(c.env.DB, key, getCookie(c, COOKIE)))) return c.json({ error: 'locked' }, 401);
   if (c.req.method !== 'GET' && c.req.header('origin') !== new URL(c.req.url).origin) return c.json({ error: 'origin' }, 403);
+  // Only signing in creates data. Otherwise a second device could bring back what the runner deleted.
+  if (c.req.path !== '/api/start' && !c.env.exists()) return c.json({ error: 'no-data' }, 410);
   return next();
 });
 
@@ -43,28 +45,30 @@ function isTimeZone(v: unknown): v is string {
   }
 }
 
-app.post('/api/unlock', async (c) => {
-  const { key, timeZone } = await readBody(c);
-  const appKey = c.env.APP_KEY!;
-  const result = await tryKey(c.env.DB, appKey, typeof key === 'string' ? key : '', c.req.header('cf-connecting-ip') ?? '');
-  if (result === 'too-many') return c.json({ error: 'too-many' }, 429);
-  if (result === 'wrong') return c.json({ error: 'wrong-key' }, 403);
-  if (isTimeZone(timeZone)) {
-    await c.env.DB.prepare('UPDATE settings SET time_zone = ? WHERE time_zone IS NULL').bind(timeZone).run();
-  }
-  setCookie(c, COOKIE, await createSession(c.env.DB, appKey), COOKIE_OPTIONS);
+app.post('/api/start', async (c) => {
+  const { timeZone } = await readBody(c);
+  if (!isTimeZone(timeZone)) return c.json({ error: 'invalid' }, 400);
+  c.env.create();
+  await c.env.DB.prepare('UPDATE settings SET time_zone = ? WHERE time_zone IS NULL').bind(timeZone).run();
   return c.json({ ok: true });
 });
 
-app.post('/api/lock', (c) => {
-  deleteCookie(c, COOKIE, { path: '/', secure: true });
+app.delete('/api/data', async (c) => {
+  await c.env.erase();
   return c.json({ ok: true });
 });
 
 app.get('/api/plan', async (c) => c.json(await readPlan(c.env.DB)));
 
+async function pauseOnBotCheck<T>(env: AppEnv, work: Promise<T>): Promise<T> {
+  const result = await work;
+  if (result === 'bot-check') await env.pause();
+  return result;
+}
+
 app.post('/api/refresh', async (c) => {
-  const sync = syncPlan(c.env);
+  if (await c.env.paused()) return c.json({ result: 'bot-check' });
+  const sync = pauseOnBotCheck(c.env, syncPlan(c.env));
   try {
     // Finish the check even if the app is closed meanwhile.
     c.executionCtx.waitUntil(sync.catch(() => {}));
@@ -75,19 +79,24 @@ app.post('/api/refresh', async (c) => {
 app.post('/api/garmin', async (c) => {
   const { key } = await readBody(c);
   if (typeof key !== 'string') return c.json({ error: 'invalid' }, 400);
-  const send = sendToGarmin(c.env, key);
+  if (await c.env.paused()) return c.json({ result: 'bot-check' });
+  const send = pauseOnBotCheck(c.env, sendToGarmin(c.env, key));
   try {
     c.executionCtx.waitUntil(send.catch(() => {}));
   } catch { /* no execution context in tests */ }
   return c.json({ result: await send });
 });
 
-app.post('/api/calendar', async (c) => c.json({ path: await calendarPath(c.env.DB, (await readBody(c)).replace === true) }));
+app.post('/api/calendar', async (c) => {
+  const { token, previous } = await calendarToken(c.env.DB, (await readBody(c)).replace === true);
+  await c.env.listCalendar(token, previous);
+  return c.json({ path: `/calendar/${token}.ics` });
+});
 
 // Google Calendar can't sign in, so this address is the secret.
 app.get('/calendar/:file', async (c) => {
   const token = /^([\w-]+)\.ics$/.exec(c.req.param('file'))?.[1] ?? '';
-  if (!(await isCalendarToken(c.env.DB, token))) return c.text('Not found', 404);
+  if (!c.env.exists() || !(await isCalendarToken(c.env.DB, token))) return c.text('Not found', 404);
   const { workouts, sync } = await readPlan(c.env.DB);
   return c.body(buildCalendar(workouts, sync.lastSuccess ?? 0), 200, {
     'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex',
@@ -135,41 +144,18 @@ app.post('/api/seen', async (c) => {
 });
 
 app.put('/api/settings', async (c) => {
-  const { weekStart: day, timeZone, quietFrom, quietTo } = await readBody(c);
-  const badTime = (v: unknown) => v !== undefined && !(typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v));
-  if (badTime(quietFrom) || badTime(quietTo) || (day !== undefined && ![0, 1, 6].includes(day as number)) || (timeZone !== undefined && !isTimeZone(timeZone))) {
-    return c.json({ error: 'invalid' }, 400);
-  }
-  await c.env.DB.prepare('UPDATE settings SET week_start = COALESCE(?, week_start), time_zone = COALESCE(?, time_zone), quiet_from = COALESCE(?, quiet_from), quiet_to = COALESCE(?, quiet_to)')
-    .bind(...[day, timeZone, quietFrom, quietTo].map((v) => v ?? null)).run();
+  const { weekStart: day, timeZone } = await readBody(c);
+  if ((day !== undefined && ![0, 1, 6].includes(day as number)) || (timeZone !== undefined && !isTimeZone(timeZone))) return c.json({ error: 'invalid' }, 400);
+  await c.env.DB.prepare('UPDATE settings SET week_start = COALESCE(?, week_start), time_zone = COALESCE(?, time_zone)')
+    .bind((day as number | undefined) ?? null, timeZone ?? null).run();
   return c.json({ ok: true });
-});
-
-app.get('/api/push', async (c) => c.json({ publicKey: (await pushKeys(c.env.DB)).publicKey }));
-
-app.post('/api/push', async (c) =>
-  (await saveSubscription(c.env.DB, await readBody(c))) ? c.json({ ok: true }) : c.json({ error: 'invalid' }, 400));
-
-app.delete('/api/push', async (c) => {
-  const { endpoint } = await readBody(c);
-  if (typeof endpoint !== 'string') return c.json({ error: 'invalid' }, 400);
-  await removeSubscription(c.env.DB, endpoint);
-  return c.json({ ok: true });
-});
-
-app.post('/api/push/test', async (c) => {
-  const { endpoint } = await readBody(c);
-  if (typeof endpoint !== 'string') return c.json({ error: 'invalid' }, 400);
-  const alert = { title: 'Notifications work', body: 'You’ll get one like this when your coach changes the plan.', url: '/' };
-  const { accepted } = await deliver(c.env.DB, alert, { fetcher: (input, init) => fetch(input, init), endpoint });
-  return c.json({ sent: accepted > 0 });
 });
 
 app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404));
 
 interface WorkoutRow { key: string; date: string; content: string; done: number | null; moved_to: string | null; result: 'sent' | 'unknown' | null; sent_at: number | null; sent: string | null }
 interface ChangeRow { key: string; kind: string; before: string | null; detected_at: number }
-interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null; quiet_from: string; quiet_to: string }
+interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null }
 
 export async function readPlan(DB: D1Database): Promise<Plan> {
   const since = addDays(utcDate(Date.now()), -HISTORY_DAYS);
@@ -178,7 +164,7 @@ export async function readPlan(DB: D1Database): Promise<Plan> {
       FROM workouts w LEFT JOIN user_state u USING (key) LEFT JOIN garmin_sends g USING (key)
       WHERE w.removed = 0 AND w.date >= ? ORDER BY w.date`).bind(since),
     DB.prepare('SELECT key, kind, before, detected_at FROM changes WHERE seen_at IS NULL ORDER BY id'),
-    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from, quiet_from, quiet_to FROM sync_state JOIN settings USING (id)'),
+    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from FROM sync_state JOIN settings USING (id)'),
   ]) as [D1Result<WorkoutRow>, D1Result<ChangeRow>, D1Result<StateRow>];
 
   const news = new Map<string, ChangeRow[]>();
@@ -213,7 +199,7 @@ export async function readPlan(DB: D1Database): Promise<Plan> {
     removed,
     trackedFrom: s.tracked_from,
     sync: { lastSuccess: s.last_success, error: s.error, errorSince: s.error_since },
-    settings: { timeZone: s.time_zone, weekStart: s.week_start, quietFrom: s.quiet_from, quietTo: s.quiet_to },
+    settings: { timeZone: s.time_zone, weekStart: s.week_start },
   };
 }
 

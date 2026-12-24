@@ -19,7 +19,7 @@ export interface Plan {
   /** First day covered by regular checks. Earlier workouts were loaded as history. */
   trackedFrom: string | null;
   sync: { lastSuccess: number | null; error: string | null; errorSince: number | null };
-  settings: { timeZone: string | null; weekStart: number; quietFrom: string; quietTo: string };
+  settings: { timeZone: string | null; weekStart: number };
 }
 
 /** One tick or move. `at` decides which one wins, separately for each field. */

@@ -1,6 +1,6 @@
 import { classifyAccess } from './access.ts';
 
-export type ErrorKind = 'login' | 'bot-check' | 'unavailable' | 'malformed' | 'key';
+export type ErrorKind = 'login' | 'bot-check' | 'unavailable' | 'malformed';
 
 /** Messages never include the login, the token or a response body. */
 export class SubxError extends Error {
@@ -12,7 +12,6 @@ export class SubxError extends Error {
 
 const SITE = 'https://www.sub.cx';
 const API = 'https://serversubx.onrender.com';
-const SIGN_IN = 'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword';
 const USER_AGENT = 'subx-app (unofficial personal client)';
 // sub-x's server can take most of a minute to wake up.
 const TIMEOUT_MS = 90_000;
@@ -49,24 +48,6 @@ export async function findApiKey(fetcher: typeof fetch): Promise<string> {
   const key = bundle && (await get(bundle)).match(/AIza[\w-]{35}/)?.[0];
   if (!key) throw new SubxError('malformed', "Couldn't find the sign-in key on sub-x's site");
   return key;
-}
-
-const LOGIN_CODES = /^(INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL|MISSING_|USER_DISABLED)/;
-
-export async function signIn(fetcher: typeof fetch, key: string, email: string, password: string): Promise<string> {
-  const res = await request(fetcher, `${SIGN_IN}?key=${key}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password, returnSecureToken: true }),
-  });
-  if (res.status >= 500) throw new SubxError('unavailable', `Sign-in answered ${res.status}`);
-  const body = (await readJson(res)) as { idToken?: unknown; error?: { message?: unknown } } | null;
-  if (res.ok && typeof body?.idToken === 'string') return body.idToken;
-  const code = String(body?.error?.message ?? '');
-  if (LOGIN_CODES.test(code)) throw new SubxError('login', 'sub-x rejected the login');
-  if (/api key/i.test(code)) throw new SubxError('key', 'The sign-in key is no longer valid');
-  if (/^TOO_MANY_ATTEMPTS/.test(code)) throw new SubxError('unavailable', 'Too many sign-in attempts');
-  throw new SubxError('malformed', 'Unexpected sign-in answer');
 }
 
 const isOff = (body: unknown) => body === false || (typeof body === 'object' && body !== null && 'value' in body && body.value === false);

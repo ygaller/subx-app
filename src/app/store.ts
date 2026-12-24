@@ -1,8 +1,8 @@
 import type { Plan, StateChange } from '../shared/api.ts';
-import { turnOff } from './notifications.ts';
 import { applyQueue } from './queue.ts';
+import { endSession, getToken, isSignedIn, SessionError, signIn } from './session.ts';
 
-export type Phase = 'loading' | 'locked' | 'not-set-up' | 'ready';
+export type Phase = 'loading' | 'signed-out' | 'ready';
 
 export interface AppState {
   phase: Phase;
@@ -11,13 +11,15 @@ export interface AppState {
   refreshing: boolean;
   /** Key of the workout being sent to Garmin. */
   sending: string | null;
-  /** sub-x login or time zone hasn't been entered on the server. */
-  loginMissing: boolean;
+  /** Why the sign-in screen is showing, when the user didn't ask for it. */
+  told: string;
   notice: string;
 }
 
 const PLAN = 'plan-v1';
 const QUEUE = 'queue-v1';
+/** Whose plan and waiting changes are saved here. */
+const ACCOUNT = 'account-v1';
 const STALE = 10 * 60_000;
 
 function read<T>(key: string, fallback: T): T {
@@ -34,7 +36,7 @@ let queue = read<StateChange[]>(QUEUE, []);
 let state: AppState = {
   phase: saved ? 'ready' : 'loading',
   plan: saved && applyQueue(saved, queue),
-  offline: false, refreshing: false, sending: null, loginMissing: false, notice: '',
+  offline: false, refreshing: false, sending: null, told: '', notice: '',
 };
 const listeners = new Set<() => void>();
 
@@ -56,30 +58,49 @@ export function notify(notice: string) {
   noticeTimer = window.setTimeout(() => update({ notice: '' }), 4000);
 }
 
-/** Null means there was no connection. */
+const send = (token: string, method: string, path: string, body?: unknown) => fetch(`/api/${path}`, {
+  method,
+  headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+const ENDED = 'Your session ended, which happens when your sub-x password changes. Sign in again to update your plan. Your ticks are safe.';
+const DELETED = 'Your data was deleted from this app.';
+
+/** Null means there was no connection, or nobody is signed in any more. */
 async function api(method: string, path: string, body?: unknown): Promise<Response | null> {
   try {
-    const res = await fetch(`/api/${path}`, {
-      method,
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    let res = await send(await getToken(), method, path, body);
+    if (res.status === 401) res = await send(await getToken(true), method, path, body);
     if (state.offline) update({ offline: false });
-    if (res.status === 401) forget('locked');
-    if (res.status === 503) forget('not-set-up');
+    if (res.status === 401) await leave(ENDED);
+    // Deleted here or on another device.
+    if (res.status === 410) {
+      dropQueue();
+      await leave(DELETED);
+    }
     return res;
-  } catch {
-    update({ offline: true, phase: saved ? 'ready' : state.phase });
+  } catch (e) {
+    if (e instanceof SessionError && e.problem === 'ended') await leave(ENDED);
+    else update({ offline: true, phase: saved ? 'ready' : state.phase });
     return null;
   }
 }
 
 export { api as request };
 
-function forget(phase: 'locked' | 'not-set-up') {
+function dropQueue() {
+  queue = [];
+  localStorage.removeItem(QUEUE);
+}
+
+/** Shows the sign-in screen and removes the saved plan. Changes still waiting are kept for the same account. */
+async function leave(told: string) {
+  await endSession();
   saved = null;
   localStorage.removeItem(PLAN);
-  update({ phase, plan: null });
+  if (location.hash && location.hash !== '#privacy') location.hash = '';
+  update({ phase: 'signed-out', plan: null, told });
 }
 
 // One at a time, so a plan read before a tick was sent can't overwrite it.
@@ -117,14 +138,14 @@ const loadPlan = () => inOrder(async () => {
 
 /** Shows the server's copy, then checks sub-x if that copy is old. */
 export async function open() {
+  if (!(await isSignedIn())) return leave('');
   if (!(await loadPlan())) return;
   if (Date.now() - (saved?.sync.lastSuccess ?? 0) > STALE) await refresh(false);
 }
 
 const RESULTS: Record<string, string> = {
   skipped: 'Already checked in the last minute',
-  login: 'Sub-x didn’t accept the login',
-  'not-set-up': 'The sub-x login isn’t set up yet',
+  login: 'Sub-x didn’t accept your sign-in',
   'bot-check': 'Sub-x is blocking automatic checks for now',
 };
 
@@ -136,7 +157,7 @@ export async function refresh(byHand = true) {
   const res = await api('POST', 'refresh');
   const result = res?.ok ? ((await res.json()) as { result: string }).result : null;
   if (res?.ok) await loadPlan();
-  update({ refreshing: false, loginMissing: result === 'not-set-up' });
+  update({ refreshing: false });
   if (!byHand || state.phase !== 'ready') return;
   if (!res) notify('You’re offline');
   else if (result === 'synced') notify(newest() > before ? 'Your coach changed the plan' : 'No changes');
@@ -151,7 +172,6 @@ const GARMIN: Record<string, string> = {
   missing: 'This workout is no longer in the plan',
   'plan-changed': 'Your coach just changed this workout. Check it, then send again.',
   'not-connected': 'Garmin isn’t connected. Connect it on sub-x’s own site first.',
-  'not-set-up': RESULTS['not-set-up']!,
   login: RESULTS.login!,
   'bot-check': RESULTS['bot-check']!,
 };
@@ -192,28 +212,50 @@ export async function saveSettings(change: Partial<Plan['settings']>, done: stri
   notify(done);
 }
 
-/** Returns what went wrong, or an empty string. */
-export async function unlock(key: string): Promise<string> {
+const PROBLEMS: Record<string, string> = {
+  offline: 'You’re offline. Connect to the internet and try again.',
+  rejected: 'sub-x rejected that email or password. Use the same login as on sub-x’s own site.',
+  'too-many': 'Too many attempts. Wait a few minutes and try again.',
+};
+
+/** Signs in. Returns what went wrong, or an empty string. */
+export async function enter(email: string, password: string): Promise<string> {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-  const res = await api('POST', 'unlock', { key, timeZone });
-  if (!res) return 'You’re offline. Connect to the internet and try again.';
-  if (res.status === 429) return 'Too many wrong keys. Wait 15 minutes and try again.';
-  if (res.status === 403) return 'That key isn’t right. Check it in your password manager.';
-  if (!res.ok) return 'Something went wrong. Try again.';
-  update({ phase: 'loading' });
+  try {
+    await signIn(email, password, async (token, account) => {
+      const res = await send(token, 'POST', 'start', { timeZone }).catch(() => { throw new SessionError('offline'); });
+      if (!res.ok) throw new SessionError('failed');
+      // Someone else's changes must never be sent to this account.
+      if (localStorage.getItem(ACCOUNT) !== account) {
+        saved = null;
+        localStorage.removeItem(PLAN);
+        dropQueue();
+        localStorage.setItem(ACCOUNT, account);
+      }
+    });
+  } catch (e) {
+    return PROBLEMS[e instanceof SessionError ? e.problem : ''] ?? 'Something went wrong. Try again in a minute.';
+  }
+  update({ phase: 'loading', told: '' });
   void open();
   return '';
 }
 
-export async function lock() {
+export async function signOut() {
   await inOrder(sendQueue);
-  // A locked device must not keep showing the plan in notifications.
-  await turnOff().catch(() => {});
-  const res = await api('POST', 'lock');
-  if (!res) return notify('You need a connection to lock the app');
-  queue = [];
-  localStorage.removeItem(QUEUE);
-  forget('locked');
+  if (state.phase === 'signed-out') return;
+  if (queue.length) return notify('You have changes that aren’t saved yet. Connect to the internet, then sign out.');
+  localStorage.removeItem(ACCOUNT);
+  await leave('');
+}
+
+export async function deleteData() {
+  const res = await inOrder(() => api('DELETE', 'data'));
+  if (!res) return notify('You need a connection to delete your data');
+  if (!res.ok) return res.status === 410 ? undefined : notify('That didn’t work. Your data is still there. Try again.');
+  dropQueue();
+  localStorage.removeItem(ACCOUNT);
+  await leave(DELETED);
 }
 
 export function start() {

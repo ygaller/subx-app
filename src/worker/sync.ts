@@ -1,25 +1,23 @@
 import { addDays, addMonths, utcDate, weekStart } from '../shared/dates.ts';
 import type { Workout, WorkoutContent } from '../shared/plan.ts';
 import { diffPlan, type StoredWorkout } from './diff.ts';
-import { type ErrorKind, findApiKey, getWorkouts, signIn, SubxError } from './subx/client.ts';
+import { type ErrorKind, getWorkouts, SubxError } from './subx/client.ts';
 import { normalizeWorkouts } from './subx/normalize.ts';
 
 export interface SyncEnv {
   DB: D1Database;
-  SUBX_EMAIL?: string;
-  SUBX_PASSWORD?: string;
+  /** The runner's one-hour token. Used for this request only, never stored. */
+  token: string;
 }
 
-export type SyncResult = 'synced' | 'skipped' | 'not-set-up' | ErrorKind;
+export type SyncResult = 'synced' | 'skipped' | ErrorKind;
 
 const MINUTE = 60_000;
 const MIN_INTERVAL = MINUTE;
 const MAX_RUN = 5 * MINUTE;
-export const BOT_CHECK_WAIT = 60 * MINUTE;
 
 interface State {
   last_success: number | null;
-  api_key: string | null;
   empty_weeks: string;
   tracked_from: string | null;
 }
@@ -30,31 +28,29 @@ export async function syncPlan(
   env: SyncEnv,
   { now = Date.now(), fetcher = ((input, init) => fetch(input, init)) as typeof fetch } = {},
 ): Promise<SyncResult> {
-  const { DB, SUBX_EMAIL: email, SUBX_PASSWORD: password } = env;
-  const settings = await DB.prepare('SELECT time_zone, week_start FROM settings').first<{ time_zone: string | null; week_start: number }>();
-  if (!email || !password || !settings?.time_zone) return 'not-set-up';
+  const { DB, token } = env;
+  const { week_start } = (await DB.prepare('SELECT week_start FROM settings').first<{ week_start: number }>())!;
 
   // Claiming the run in one statement stops the schedule and an open app from syncing at the same time.
   const claim = await DB.prepare(
-    'UPDATE sync_state SET last_attempt = ?1, running_until = ?2 WHERE running_until <= ?1 AND retry_after <= ?1 AND last_attempt <= ?3',
+    'UPDATE sync_state SET last_attempt = ?1, running_until = ?2 WHERE running_until <= ?1 AND last_attempt <= ?3',
   ).bind(now, now + MAX_RUN, now - MIN_INTERVAL).run();
   if (claim.meta.changes === 0) return 'skipped';
 
   try {
-    const state = (await DB.prepare('SELECT last_success, api_key, empty_weeks, tracked_from FROM sync_state').first<State>())!;
-    const token = await signInWithKey(DB, fetcher, state.api_key, email, password);
+    const state = (await DB.prepare('SELECT last_success, empty_weeks, tracked_from FROM sync_state').first<State>())!;
     // The date in UTC is close enough: the range has whole weeks to spare on both sides.
-    const from = addDays(weekStart(utcDate(now), settings.week_start), -7);
+    const from = addDays(weekStart(utcDate(now), week_start), -7);
     const to = addDays(from, 7 * 7);
     const fetched = await fetchRange(fetcher, token, from, to);
-    await save(DB, fetched, { from, to, now, weekStartDay: settings.week_start, state });
-    if (!state.tracked_from) await loadHistory(DB, fetcher, token, from, now);
+    await save(DB, fetched, { from, to, now, weekStartDay: week_start, state });
+    if (!state.tracked_from) await loadHistory(DB, fetcher, token, from);
     return 'synced';
   } catch (e) {
     const kind = e instanceof SubxError ? e.kind : 'malformed';
     await DB.prepare(
-      'UPDATE sync_state SET running_until = 0, retry_after = ?1, error = ?2, error_since = COALESCE(error_since, ?3)',
-    ).bind(kind === 'bot-check' ? now + BOT_CHECK_WAIT : 0, kind, now).run();
+      'UPDATE sync_state SET running_until = 0, error = ?, error_since = COALESCE(error_since, ?)',
+    ).bind(kind, now).run();
     if (!(e instanceof SubxError)) throw e;
     return kind;
   }
@@ -69,7 +65,7 @@ async function fetchRange(fetcher: typeof fetch, token: string, from: string, to
 }
 
 /** Loads the months before the first check, once. The plan is already saved, so a failure only means trying again next time. */
-async function loadHistory(DB: D1Database, fetcher: typeof fetch, token: string, until: string, now: number) {
+async function loadHistory(DB: D1Database, fetcher: typeof fetch, token: string, until: string) {
   try {
     const old = await fetchRange(fetcher, token, addMonths(until, -HISTORY_MONTHS), until);
     await DB.batch([
@@ -80,23 +76,9 @@ async function loadHistory(DB: D1Database, fetcher: typeof fetch, token: string,
       DB.prepare('UPDATE sync_state SET tracked_from = ?').bind(until),
     ]);
   } catch (e) {
-    if (!(e instanceof SubxError)) throw e;
-    if (e.kind === 'bot-check') await DB.prepare('UPDATE sync_state SET retry_after = ?').bind(now + BOT_CHECK_WAIT).run();
+    // A bot check must reach the caller, so that nobody's requests continue.
+    if (!(e instanceof SubxError) || e.kind === 'bot-check') throw e;
   }
-}
-
-export async function signInWithKey(DB: D1Database, fetcher: typeof fetch, known: string | null, email: string, password: string) {
-  if (known) {
-    try {
-      return await signIn(fetcher, known, email, password);
-    } catch (e) {
-      if (!(e instanceof SubxError && e.kind === 'key')) throw e;
-    }
-  }
-  const key = await findApiKey(fetcher);
-  const token = await signIn(fetcher, key, email, password);
-  await DB.prepare('UPDATE sync_state SET api_key = ?').bind(key).run();
-  return token;
 }
 
 interface SaveOptions {
@@ -158,7 +140,7 @@ async function save(DB: D1Database, fetched: Workout[], { from, to, now, weekSta
   }
   statements.push(
     DB.prepare(
-      'UPDATE sync_state SET running_until = 0, retry_after = 0, last_success = ?, error = NULL, error_since = NULL, empty_weeks = ?',
+      'UPDATE sync_state SET running_until = 0, last_success = ?, error = NULL, error_since = NULL, empty_weeks = ?',
     ).bind(now, JSON.stringify([...held])),
   );
   await DB.batch(statements);

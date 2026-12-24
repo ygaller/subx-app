@@ -4,9 +4,11 @@ set -uo pipefail
 fail=0
 report() { echo "$1"; echo "$2"; fail=1; }
 
+# The gserviceaccount address is part of the public URL of Google's signing keys, not a person.
 # Files and line numbers only, so a real secret is never echoed into CI logs.
 emails=$(git grep -nIoE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}' -- ':!package-lock.json' \
-  | grep -vE '@(example\.(com|org)|users\.noreply\.github\.com)$' | cut -d: -f1,2 | sort -u)
+  | grep -vE '@(example\.(com|org)|users\.noreply\.github\.com)$' \
+  | grep -vE ':securetoken@system\.gserviceaccount\.com$' | cut -d: -f1,2 | sort -u)
 [ -n "$emails" ] && report "Email address in:" "$emails"
 
 keys=$(git grep -nIE 'AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY|eyJ[A-Za-z0-9_-]{20,}\.eyJ' | cut -d: -f1,2)

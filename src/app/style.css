@@ -178,3 +178,25 @@ dialog h2{font-size:1.25rem}
 .times{display:flex;align-items:center;gap:.5rem}
 .restore{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.75rem;color:var(--quiet)}
 .restore .btn{min-height:44px;color:var(--ink)}
+
+a{color:var(--link)}
+.sign-in{padding-top:12vh}
+.sign-in form{gap:.375rem}
+.sign-in label:not(:first-child){margin-top:.75rem}
+.sign-in .promise{color:var(--ink);font-size:1.0625rem}
+.sign-in .btn{padding:0 1.5rem;justify-self:start}
+.sign-in .foot{border-top:1px solid var(--line);padding-top:1rem;width:100%;font-size:.9375rem}
+.sign-in .told{padding:.75rem 1rem;border-inline-start:4px solid var(--alert);background:var(--surface);color:var(--ink)}
+.group{font-size:1.125rem;margin:2.5rem 0 .75rem}
+.group:first-of-type{margin-top:.5rem}
+.danger{color:var(--alert)}
+.privacy{max-width:38rem;margin:0 auto;padding:0 1rem 4rem}
+.privacy .bar{display:flex;align-items:center;margin-inline-start:-.75rem;height:64px}
+.privacy h1{font-size:1.625rem}
+.privacy h2{font-size:1.25rem;margin:2.25rem 0 .5rem}
+.privacy p+p,.privacy ul+p{margin-top:.75rem}
+.privacy ul{margin:.5rem 0 0;padding-inline-start:1.25rem}
+.privacy li{padding:.25rem 0}
+.privacy .lead{font-size:1.125rem}
+dialog p{margin-top:.5rem}
+dialog .nav{gap:.5rem;margin-top:1.25rem;flex-wrap:wrap}

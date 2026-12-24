@@ -14,5 +14,6 @@ export default defineConfig({
     { name: 'phone', testMatch: 'screens.spec.ts', use: { ...devices['Pixel 7'], serviceWorkers: 'block' } },
     { name: 'computer', testMatch: 'screens.spec.ts', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 850 }, serviceWorkers: 'block' } },
     { name: 'server', testMatch: 'server.spec.ts', use: { ...devices['Pixel 7'] } },
+    { name: 'separation', testMatch: 'separation.spec.ts' },
   ],
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findApiKey, getWorkouts, signIn } from '../src/worker/subx/client.ts';
+import { findApiKey, getWorkouts } from '../src/worker/subx/client.ts';
 import { envelope } from './fixtures.ts';
 
 const json = (status: number, body: unknown, headers = {}) => new Response(JSON.stringify(body), { status, headers });
@@ -13,21 +13,6 @@ describe('findApiKey', () => {
   });
   it('fails clearly when the site changes', async () => {
     await expect(findApiKey(always(() => new Response('<html>')))).rejects.toMatchObject({ kind: 'malformed' });
-  });
-});
-
-describe('signIn', () => {
-  const run = (f: typeof fetch) => signIn(f, KEY, 'me@example.com', 'secret-pass');
-  it('returns the token', async () => expect(await run(always(() => json(200, { idToken: 't' })))).toBe('t'));
-  it.each([
-    ['INVALID_LOGIN_CREDENTIALS', 'login'],
-    ['USER_DISABLED', 'login'],
-    ['TOO_MANY_ATTEMPTS_TRY_LATER : try later', 'unavailable'],
-    ['API key not valid. Please pass a valid API key.', 'key'],
-  ])('%s is %s, without exposing the login', async (message, kind) => {
-    const err = await run(always(() => json(400, { error: { message } }))).catch((e) => e);
-    expect(err).toMatchObject({ kind });
-    expect(String(err)).not.toMatch(/secret-pass|me@example/);
   });
 });
 

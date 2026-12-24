@@ -12,5 +12,5 @@
     "skipLibCheck": true
   },
   "include": ["src", "test"],
-  "exclude": ["src/app/*.tsx", "src/app/store.ts", "src/app/notifications.ts", "src/app/theme.ts", "src/app/main.tsx"]
+  "exclude": ["src/app/*.tsx", "src/app/store.ts", "src/app/session.ts", "src/app/theme.ts", "src/app/main.tsx"]
 }

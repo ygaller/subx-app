@@ -6,7 +6,6 @@ import { useDatabase } from './db.ts';
 import { envelope, rawWorkout } from './fixtures.ts';
 
 const NOW = Date.parse('2026-12-23T10:00:00Z');
-const KEY = 'AI' + 'za' + 'x'.repeat(35);
 const record = (name = 'Easy') => rawWorkout('a', '2026-12-23T22:00:00.000Z', { workoutName: name });
 const json = (body: unknown, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers });
 
@@ -18,9 +17,6 @@ let linked: () => Response;
 let answer: () => Response | Promise<Response>;
 const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
-  if (url.includes('signInWithPassword')) return json({ idToken: 'token' });
-  if (url.endsWith('.js')) return new Response(KEY);
-  if (url.includes('www.sub.cx')) return new Response('/static/js/main.abc.js');
   if (url.endsWith('/hasGarminOAuth')) return linked();
   if (url.endsWith('/workout/garminSync')) {
     posts.push({ body: JSON.parse(String(init!.body)), auth: new Headers(init!.headers).get('authorization') });
@@ -34,7 +30,7 @@ const garmin = async () => (await readPlan(env.DB)).workouts.find((w) => w.key =
 beforeEach(async () => {
   const DB = await database.reset();
   await DB.prepare("UPDATE settings SET time_zone = 'Asia/Jerusalem'").run();
-  env = { DB, SUBX_EMAIL: 'me@example.com', SUBX_PASSWORD: 'secret-pass' };
+  env = { DB, token: 'token' };
   posts = [];
   current = [record()];
   linked = () => json(true);
@@ -89,8 +85,6 @@ describe('sending to Garmin', () => {
     expect(await send()).toBe('not-connected');
     linked = () => json({}, 429, { 'cf-mitigated': 'challenge' });
     expect(await send()).toBe('bot-check');
-    expect(await send(NOW + 60_000)).toBe('bot-check');
-    await env.DB.prepare('UPDATE sync_state SET retry_after = 0').run();
     linked = () => json({}, 503);
     expect(await send()).toBe('unavailable');
     expect(await send(NOW, 'nope')).toBe('missing');

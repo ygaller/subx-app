@@ -1,5 +1,6 @@
 {
   "name": "subx-app-test",
   "compatibility_date": "2026-12-01",
+  // Only a quick stand-in for a runner's own database, which uses the same SQL.
   "d1_databases": [{ "binding": "DB", "database_name": "test", "database_id": "test" }]
 }

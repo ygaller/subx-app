@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { localDate, monthStart, weekStart } from '../shared/dates.ts';
 import { Month } from './Month.tsx';
 import { Settings } from './Settings.tsx';
+import { Privacy } from './Privacy.tsx';
+import { SignIn } from './SignIn.tsx';
 import { getState, open, subscribe } from './store.ts';
-import { Unlock } from './Unlock.tsx';
 import { inWeek, Week } from './Week.tsx';
 import { Workout } from './Workout.tsx';
 
@@ -54,7 +55,7 @@ export function App() {
   const showDetail = route.startsWith('workout/');
 
   useLayoutEffect(() => {
-    if (!isWide) scrollTo(0, showDetail || route === 'settings' ? 0 : listScroll.current);
+    if (!isWide) scrollTo(0, showDetail || route === 'settings' || route === 'privacy' ? 0 : listScroll.current);
   }, [route, showDetail, isWide]);
 
   // Notifications link to a week. Show it, then behave like the normal home screen.
@@ -72,10 +73,8 @@ export function App() {
   }, [route, showDetail]);
 
 
-  if (phase === 'locked') return <Unlock />;
-  if (phase === 'not-set-up') {
-    return <main className="gate"><h1>Setup isn’t finished</h1><p>Add an app key of at least 20 characters in your Cloudflare settings, then reload this page.</p></main>;
-  }
+  if (route === 'privacy') return <Privacy onBack={back} />;
+  if (phase === 'signed-out') return <SignIn told={state.told} />;
   if (!plan) {
     return state.offline
       ? <main className="gate"><h1>You’re offline</h1><p>There’s no saved plan on this device yet. Connect to the internet to load it.</p><button className="btn" onClick={() => void open()}>Try again</button></main>
@@ -83,7 +82,7 @@ export function App() {
   }
 
   const notice = <div className="notice" role="status">{state.notice}</div>;
-  if (route === 'settings') return <><Settings plan={plan} onBack={back} />{notice}</>;
+  if (route === 'settings') return <><Settings plan={plan} onBack={back} onPrivacy={() => go('privacy')} />{notice}</>;
 
   const today = localDate(new Date(now), plan.settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const settings = () => { listScroll.current = scrollY; go('settings'); };

@@ -51,10 +51,13 @@ export function buildCalendar(workouts: CalendarWorkout[], updated: number): str
 
 const newToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 
-export async function calendarPath(DB: D1Database, replace: boolean): Promise<string> {
-  const row = await DB.prepare(`UPDATE settings SET calendar_token = ${replace ? '?' : 'COALESCE(calendar_token, ?)'} RETURNING calendar_token`)
-    .bind(newToken()).first<{ calendar_token: string }>();
-  return `/calendar/${row!.calendar_token}.ics`;
+/** The secret part of the calendar address, and the one it replaces. */
+export async function calendarToken(DB: D1Database, replace: boolean): Promise<{ token: string; previous: string | null }> {
+  const { calendar_token: previous } = (await DB.prepare('SELECT calendar_token FROM settings').first<{ calendar_token: string | null }>())!;
+  if (previous && !replace) return { token: previous, previous };
+  const token = newToken();
+  await DB.prepare('UPDATE settings SET calendar_token = ?').bind(token).run();
+  return { token, previous };
 }
 
 export async function isCalendarToken(DB: D1Database, token: string): Promise<boolean> {

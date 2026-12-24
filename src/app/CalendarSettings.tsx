@@ -20,7 +20,7 @@ export function CalendarSettings() {
     <div className="field">
       <div>
         <strong>Calendar link</strong>
-        <p>Shows your workouts in Google Calendar. On a computer, open Google Calendar, choose Other calendars, then From URL, and paste the link. Anyone with this link can see your workouts.</p>
+        <p>Shows your workouts in Google Calendar, as of the last time this app checked sub-x. On a computer, open Google Calendar, choose Other calendars, then From URL, and paste the link. Anyone with this link can see your workouts.</p>
       </div>
       {asking ? (
         <div className="nav">

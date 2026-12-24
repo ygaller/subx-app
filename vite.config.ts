@@ -31,24 +31,6 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request)));
   }
 });
-self.addEventListener('push', (e) => {
-  const { title, body, url } = e.data.json();
-  e.waitUntil(self.registration.showNotification(title, { body, dir: 'auto', icon: '/icon-192.png', badge: '/badge-96.png', data: { url } }));
-});
-self.addEventListener('notificationclick', (e) => {
-  e.notification.close();
-  const url = new URL(e.notification.data.url, location.origin).href;
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(async ([open]) => {
-    if (!open) return self.clients.openWindow(url);
-    await open.focus();
-    return open.navigate(url);
-  }));
-});
-self.addEventListener('pushsubscriptionchange', (e) => {
-  if (!e.oldSubscription) return;
-  e.waitUntil(self.registration.pushManager.subscribe(e.oldSubscription.options).then((s) =>
-    fetch('/api/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(s) })));
-});
 `,
       });
     },

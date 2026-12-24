@@ -4,7 +4,6 @@ import type { Duration, Repeat, Step, Target } from '../src/shared/plan.ts';
 
 // Invented workouts, placed in the current week.
 export const TIME_ZONE = 'Asia/Jerusalem';
-export const APP_KEY = 'invented-e2e-key-0123456789';
 export const sunday = weekStart(localDate(new Date(), TIME_ZONE), 0);
 
 const km = (n: number): Duration => ({ type: 'distance', meters: n * 1000 });
@@ -37,5 +36,5 @@ export const plan: Plan = {
   removed: [{ key: 'gone', at: Date.now() - 60_000, date: addDays(sunday, 5), name: 'Hills' }],
   sync: { lastSuccess: Date.now() - 120_000, error: null, errorSince: null },
   trackedFrom: addDays(sunday, -7),
-  settings: { timeZone: TIME_ZONE, weekStart: 0, quietFrom: '22:00', quietTo: '07:00' },
+  settings: { timeZone: TIME_ZONE, weekStart: 0 },
 };
