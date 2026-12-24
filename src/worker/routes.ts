@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
-import type { Plan, PlanWorkout, Snapshot } from '../shared/api.ts';
-import { addDays, utcDate, weekStart } from '../shared/dates.ts';
+import type { Plan, PlanWorkout, Race, RaceList, Snapshot } from '../shared/api.ts';
+import { addDays, isDate, utcDate, weekStart } from '../shared/dates.ts';
 import type { WorkoutContent } from '../shared/plan.ts';
 import { type Checks, isChecks } from '../shared/schedule.ts';
 import { buildCalendar, calendarToken, isCalendarToken } from './calendar.ts';
@@ -17,6 +17,8 @@ export interface AppEnv extends SyncEnv {
   paused(): Promise<boolean>;
   pause(): Promise<void>;
   pushKey(): Promise<string>;
+  /** Races from other sites, to add from. */
+  raceList(): Promise<RaceList>;
   /** Wakes one device now. */
   wake(endpoint: string): Promise<boolean>;
   /** Works out the next wake-up again. */
@@ -26,6 +28,7 @@ export interface AppEnv extends SyncEnv {
 
 const HISTORY_DAYS = 26 * 7;
 const MAX_DEVICES = 10;
+const MAX_RACES = 100;
 
 export const app = new Hono<{ Bindings: AppEnv }>();
 
@@ -160,6 +163,36 @@ app.put('/api/settings', async (c) => {
   return c.json({ ok: true });
 });
 
+app.get('/api/race-search', async (c) => c.json(await c.env.raceList()));
+
+const isWebAddress = (v: unknown) => typeof v === 'string' && v.length <= 2000 && v.startsWith('https://') && URL.canParse(v);
+
+app.put('/api/races/:id', async (c) => {
+  // The device chooses the id, so sending the same race twice doesn't add it twice.
+  const id = c.req.param('id');
+  const { name, date, distance, url, primary } = await readBody(c);
+  const title = typeof name === 'string' ? name.trim() : '';
+  const okDistance = distance === null || (typeof distance === 'number' && distance > 0 && distance <= 1000);
+  if (!/^[\w-]{8,64}$/.test(id) || !title || title.length > 200 || !isDate(date) || !okDistance || (url !== null && !isWebAddress(url)) || typeof primary !== 'boolean') {
+    return c.json({ error: 'invalid' }, 400);
+  }
+  const { DB } = c.env;
+  const others = await DB.prepare('SELECT COUNT(*) AS n FROM races WHERE id != ?').bind(id).first<{ n: number }>();
+  if (others!.n >= MAX_RACES) return c.json({ error: 'too-many' }, 400);
+  await DB.batch([
+    ...(primary ? [DB.prepare('UPDATE races SET is_primary = 0 WHERE id != ?').bind(id)] : []),
+    DB.prepare(`INSERT INTO races (id, name, date, distance, url, is_primary) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE
+      SET name = excluded.name, date = excluded.date, distance = excluded.distance, url = excluded.url, is_primary = excluded.is_primary`)
+      .bind(id, title, date, distance as number | null, url as string | null, Number(primary)),
+  ]);
+  return c.json({ ok: true });
+});
+
+app.delete('/api/races/:id', async (c) => {
+  await c.env.DB.prepare('DELETE FROM races WHERE id = ?').bind(c.req.param('id')).run();
+  return c.json({ ok: true });
+});
+
 app.get('/api/push', async (c) => c.json({ publicKey: await c.env.pushKey() }));
 
 app.post('/api/push', async (c) => {
@@ -194,15 +227,18 @@ interface WorkoutRow { key: string; date: string; content: string; done: number 
 interface ChangeRow { key: string; kind: string; before: string | null; detected_at: number }
 interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null; checks: Checks }
 
+interface RaceRow extends Omit<Race, 'primary'> { is_primary: number }
+
 export async function readPlan(DB: D1Database): Promise<Plan> {
   const since = addDays(utcDate(Date.now()), -HISTORY_DAYS);
-  const [workouts, changes, state] = await DB.batch([
+  const [workouts, changes, state, races] = await DB.batch([
     DB.prepare(`SELECT w.key, w.date, w.content, u.done, u.moved_to, g.result, g.sent_at, g.content AS sent
       FROM workouts w LEFT JOIN user_state u USING (key) LEFT JOIN garmin_sends g USING (key)
       WHERE w.removed = 0 AND w.date >= ? ORDER BY w.date`).bind(since),
     DB.prepare('SELECT key, kind, before, detected_at FROM changes WHERE seen_at IS NULL ORDER BY id'),
     DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from, checks FROM sync_state JOIN settings USING (id)'),
-  ]) as [D1Result<WorkoutRow>, D1Result<ChangeRow>, D1Result<StateRow>];
+    DB.prepare('SELECT id, name, date, distance, url, is_primary FROM races ORDER BY date, name'),
+  ]) as [D1Result<WorkoutRow>, D1Result<ChangeRow>, D1Result<StateRow>, D1Result<RaceRow>];
 
   const news = new Map<string, ChangeRow[]>();
   for (const row of changes.results) news.set(row.key, [...(news.get(row.key) ?? []), row]);
@@ -234,6 +270,7 @@ export async function readPlan(DB: D1Database): Promise<Plan> {
   return {
     workouts: shown,
     removed,
+    races: races.results.map(({ is_primary, ...r }) => ({ ...r, primary: is_primary === 1 })),
     trackedFrom: s.tracked_from,
     sync: { lastSuccess: s.last_success, error: s.error, errorSince: s.error_since },
     settings: { timeZone: s.time_zone, weekStart: s.week_start, checks: s.checks },

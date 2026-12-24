@@ -135,3 +135,44 @@ it('keeps at most ten devices, the newest ones', async () => {
   expect(results.map((r) => r.endpoint)).toContain('https://fcm.googleapis.com/11');
   expect(results.map((r) => r.endpoint)).not.toContain('https://fcm.googleapis.com/0');
 });
+
+describe('races', () => {
+  const race = { name: ' מרתון ', date: '2027-02-26', distance: 42.2, url: 'https://race.example.com/', primary: true };
+  const put = (id: string, over: object = {}) => call('PUT', `/api/races/${id}`, { body: { ...race, ...over } });
+  it('adds, edits and removes, and a repeated request changes nothing', async () => {
+    expect((await plan()).races).toEqual([]);
+    expect((await put('race-one')).status).toBe(200);
+    expect((await put('race-one')).status).toBe(200);
+    expect((await plan()).races).toEqual([{ id: 'race-one', ...race, name: 'מרתון' }]);
+    await put('race-one', { date: '2027-02-27', distance: null, url: null, primary: false });
+    expect((await plan()).races).toMatchObject([{ date: '2027-02-27', distance: null, url: null, primary: false }]);
+    for (let i = 0; i < 2; i++) expect((await call('DELETE', '/api/races/race-one')).status).toBe(200);
+    expect((await plan()).races).toEqual([]);
+  });
+  it('has one primary race at most, sorted by date', async () => {
+    await put('race-one');
+    await put('race-two', { date: '2027-01-08' });
+    expect((await plan()).races.map((r) => [r.id, r.primary])).toEqual([['race-two', true], ['race-one', false]]);
+    await put('race-two', { date: '2027-01-08', primary: false });
+    expect((await plan()).races.filter((r) => r.primary)).toEqual([]);
+  });
+  it.each([
+    { name: ' ' }, { name: 5 }, { name: 'x'.repeat(201) }, { date: '2027-02-30' }, { date: '27-02-26' }, { date: '9999-01-01' }, { distance: 0 }, { distance: '5' }, { distance: 5000 },
+    { url: 'http://race.example.com' }, { url: 'javascript:alert(1)' }, { url: 'x' }, { url: `https://e.com/${'x'.repeat(2000)}` }, { primary: 1 },
+  ])('rejects %j', async (over) => {
+    expect((await put('race-one', over)).status).toBe(400);
+    expect((await plan()).races).toEqual([]);
+  });
+  it('rejects strange ids and more than 100 races', async () => {
+    expect((await put('a')).status).toBe(400);
+    expect((await put('x'.repeat(80))).status).toBe(400);
+    await env.DB.batch(Array.from({ length: 100 }, (_, i) => env.DB.prepare("INSERT INTO races (id, name, date) VALUES (?, 'x', '2027-01-01')").bind(`number-${i}`)));
+    expect(await (await put('one-more-race')).json()).toEqual({ error: 'too-many' });
+    expect((await put('number-5')).status).toBe(200);
+  });
+  it('passes on the race list', async () => {
+    const list = { races: [], updated: { runpanel: 1, rundida: null } };
+    env.raceList = async () => list;
+    expect(await (await call('GET', '/api/race-search')).json()).toEqual(list);
+  });
+});

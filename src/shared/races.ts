@@ -1,0 +1,34 @@
+import type { FoundRace, Race } from './api.ts';
+import { addDays, weekStart } from './dates.ts';
+
+/** The primary race, unless it is over. */
+export const primaryRace = (races: Race[], today: string) => races.find((r) => r.primary && r.date >= today);
+
+/** Weeks from the shown week to the primary race's week. Null when there is nothing to count down to. */
+export function countdown(races: Race[], first: string, startDay: number, today: string): { race: Race; weeks: number } | null {
+  const race = primaryRace(races, today);
+  if (!race || addDays(first, 6) < today) return null;
+  const weeks = Math.round((Date.parse(weekStart(race.date, startDay)) - Date.parse(first)) / (7 * 86_400_000));
+  return weeks < 0 ? null : { race, weeks };
+}
+
+export const weeksText = (weeks: number) => (weeks === 0 ? 'Race week' : `${weeks} week${weeks === 1 ? '' : 's'}`);
+
+const countries = new Intl.DisplayNames('en', { type: 'region' });
+export function placeText({ city, country }: Pick<FoundRace, 'city' | 'country'>): string {
+  const name = /^[A-Z]{2}$/.test(country) ? countries.of(country) : '';
+  return [city, name].filter(Boolean).join(', ');
+}
+
+/** Without accents, capitals and the different marks used for a Hebrew geresh. */
+const simple = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f"'׳״’]/g, '').toLowerCase();
+
+/** Upcoming races whose name or place contains every word. */
+export function searchRaces(races: FoundRace[], text: string, today: string): FoundRace[] {
+  const words = simple(text).split(/\s+/).filter(Boolean);
+  if (words.join('').length < 2) return [];
+  return races
+    .filter((r) => r.date >= today)
+    .filter((r) => { const all = simple(`${r.name} ${placeText(r)}`); return words.every((w) => all.includes(w)); })
+    .sort((a, b) => a.date.localeCompare(b.date));
+}

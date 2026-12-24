@@ -1,4 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
+import type { RaceList } from '../shared/api.ts';
+import { raceList } from './races/list.ts';
 import { findApiKey, SubxError } from './subx/client.ts';
 
 const DAY = 86_400_000;
@@ -41,6 +43,13 @@ export class Directory extends DurableObject {
   /** A bot check for one runner is a sign to leave sub-x alone for all of them. */
   async pause() { await this.ctx.storage.put('paused-until', Date.now() + BOT_CHECK_WAIT); }
   async paused() { return ((await this.ctx.storage.get<number>('paused-until')) ?? 0) > Date.now(); }
+
+  private loading: Promise<RaceList> | null = null;
+  /** Races to add from. Runners who ask at the same moment share one download. */
+  async raceList(): Promise<RaceList> {
+    this.loading ??= raceList(this.ctx.storage, (i, o) => fetch(i, o), Date.now()).finally(() => { this.loading = null; });
+    return this.loading;
+  }
 
   private async pushKeys(): Promise<{ publicKey: string; privateKey: JsonWebKey }> {
     return this.ctx.blockConcurrencyWhile(async () => {

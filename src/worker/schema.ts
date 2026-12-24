@@ -59,4 +59,14 @@ CREATE TABLE garmin_sends (
   sent_at INTEGER,
   content TEXT
 );
+`, `
+CREATE TABLE races (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  date TEXT NOT NULL,
+  distance REAL,
+  url TEXT,
+  is_primary INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX races_primary ON races (is_primary) WHERE is_primary = 1;
 `];

@@ -13,10 +13,40 @@ export interface PlanWorkout extends Snapshot {
   garmin: { result: 'sent' | 'unknown'; at: number; changed: boolean } | null;
 }
 
+/** A race the runner added. */
+export interface Race {
+  id: string;
+  name: string;
+  date: string;
+  /** Kilometers. */
+  distance: number | null;
+  url: string | null;
+  /** The one to count down to. At most one race is. */
+  primary: boolean;
+}
+
+export type RaceSource = 'runpanel' | 'rundida';
+
+/** A race from one of the sites, to add from. */
+export interface FoundRace {
+  name: string;
+  date: string;
+  distances: number[];
+  url: string | null;
+  city: string;
+  /** Two letters. */
+  country: string;
+  source: RaceSource;
+}
+
+/** `updated` is when each site last answered, or null if it never did. */
+export interface RaceList { races: FoundRace[]; updated: Record<RaceSource, number | null> }
+
 export interface Plan {
   workouts: PlanWorkout[];
   /** Workouts the coach removed and the user hasn't acknowledged. */
   removed: { key: string; at: number; date: string; name: string }[];
+  races: Race[];
   /** First day covered by regular checks. Earlier workouts were loaded as history. */
   trackedFrom: string | null;
   sync: { lastSuccess: number | null; error: string | null; errorSince: number | null };
