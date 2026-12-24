@@ -1,4 +1,4 @@
-import type { Plan, StateChange } from '../shared/api.ts';
+import type { Plan, Race, RaceList, StateChange } from '../shared/api.ts';
 import { applyQueue } from './queue.ts';
 import { silence, turnOff } from './notifications.ts';
 import { send, signedRequest } from './request.ts';
@@ -48,6 +48,8 @@ function setAccount(account: string | null) {
 }
 
 let saved = read<Plan | null>(PLAN, null);
+// Saved by a version without races.
+if (saved) saved.races ??= [];
 let queue = read<StateChange[]>(QUEUE, []);
 let state: AppState = {
   phase: saved ? 'ready' : 'loading',
@@ -224,6 +226,35 @@ export async function saveSettings(change: Partial<Plan['settings']>, done: stri
   if (!res.ok) return notify('That couldn’t be saved. Try again.');
   await loadPlan();
   notify(done);
+}
+
+async function changeRace(method: 'PUT' | 'DELETE', id: string, body?: Omit<Race, 'id'>): Promise<string> {
+  const res = await api(method, `races/${id}`, body);
+  if (!res) return 'You’re offline. Try again when you’re connected.';
+  if (!res.ok) {
+    const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+    return error === 'too-many' ? 'You have 100 races. Delete one you don’t need first.' : 'That couldn’t be saved. Check the details and try again.';
+  }
+  await loadPlan();
+  return '';
+}
+
+/** Both return what went wrong, or an empty string. */
+export async function saveRace({ id, ...race }: Race): Promise<string> {
+  const problem = await changeRace('PUT', id, race);
+  if (!problem) notify('Race saved');
+  return problem;
+}
+export async function deleteRace(id: string): Promise<string> {
+  const problem = await changeRace('DELETE', id);
+  if (!problem) notify('Race deleted');
+  return problem;
+}
+
+/** Races to add from, or null if they couldn't be loaded. */
+export async function loadRaceList(): Promise<RaceList | null> {
+  const res = await api('GET', 'race-search');
+  return res?.ok ? ((await res.json().catch(() => null)) as RaceList | null) : null;
 }
 
 const PROBLEMS: Record<string, string> = {

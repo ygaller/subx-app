@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { localDate, monthStart, weekStart } from '../shared/dates.ts';
 import { Month } from './Month.tsx';
+import { Races } from './Races.tsx';
 import { Settings } from './Settings.tsx';
 import { Privacy } from './Privacy.tsx';
 import { SignIn } from './SignIn.tsx';
@@ -55,7 +56,7 @@ export function App() {
   const showDetail = route.startsWith('workout/');
 
   useLayoutEffect(() => {
-    if (!isWide) scrollTo(0, showDetail || route === 'settings' || route === 'privacy' ? 0 : listScroll.current);
+    if (!isWide) scrollTo(0, showDetail || ['settings', 'privacy', 'races'].includes(route) ? 0 : listScroll.current);
   }, [route, showDetail, isWide]);
 
   // Notifications link to a week. Show it, then behave like the normal home screen.
@@ -85,11 +86,13 @@ export function App() {
   if (route === 'settings') return <><Settings plan={plan} onBack={back} onPrivacy={() => go('privacy')} />{notice}</>;
 
   const today = localDate(new Date(now), plan.settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  if (route === 'races') return <><Races plan={plan} today={today} onBack={back} />{notice}</>;
   const settings = () => { listScroll.current = scrollY; go('settings'); };
+  const races = () => { listScroll.current = scrollY; go('races'); };
   if (route === 'month') {
     return (
       <>
-        <Month state={state} month={month ?? monthStart(today)} today={today} now={now} selected={day} onSettings={settings}
+        <Month state={state} month={month ?? monthStart(today)} today={today} now={now} selected={day} onRaces={races} onSettings={settings}
           onMonth={(m) => { setMonth(m); setDay(null); }} onSelect={setDay}
           onOpen={(w) => { listScroll.current = scrollY; setWeek(w.date); setFrom('month'); go(`workout/${w.key}`); }}
           onWeek={() => { listScroll.current = 0; setFrom('week'); go(''); }} />
@@ -110,7 +113,7 @@ export function App() {
   return (
     <div className={`panes ${opened ? 'show-detail' : ''}`}>
       <main className="pane-list">
-        <Week state={state} first={first} today={today} now={now} selected={isWide ? shown?.key : undefined} onWeek={setWeek} onOpen={openWorkout} onMonth={() => { listScroll.current = 0; go('month'); }} onSettings={settings} />
+        <Week state={state} first={first} today={today} now={now} selected={isWide ? shown?.key : undefined} onWeek={setWeek} onOpen={openWorkout} onMonth={() => { listScroll.current = 0; go('month'); }} onRaces={races} onSettings={settings} />
       </main>
       <section className="pane-detail" aria-label="Workout">
         {shown && <Workout key={shown.key} w={shown} plan={plan} now={now} from={from} offline={state.offline} sending={state.sending} onBack={back} />}

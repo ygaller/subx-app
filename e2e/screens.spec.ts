@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { Plan } from '../src/shared/api.ts';
-import { plan } from './plan.ts';
+import { plan, primaryDate, raced, raceList } from './plan.ts';
 
 let problems: string[];
 
@@ -274,4 +274,149 @@ test('notification settings', async ({ page }) => {
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   expect(calls).toEqual(['GET /api/push', 'POST /api/push', 'POST /api/push/test', 'DELETE /api/push']);
+});
+
+/** A stand-in that keeps races, like the server. */
+async function keepRaces(page: Page, start: Plan) {
+  let races = start.races;
+  await page.route('**/api/plan', (r) => r.fulfill({ json: { ...start, races } }));
+  await page.route('**/api/race-search', (r) => r.fulfill({ json: raceList }));
+  await page.route('**/api/races/*', (r) => {
+    const id = r.request().url().split('/').at(-1)!;
+    const race = r.request().method() === 'PUT' ? { id, ...(r.request().postDataJSON() as Omit<Plan['races'][number], 'id'>) } : null;
+    races = [...races.filter((x) => x.id !== id).map((x) => (race?.primary ? { ...x, primary: false } : x)), ...(race ? [race] : [])].sort((a, b) => a.date.localeCompare(b.date));
+    return r.fulfill({ json: { ok: true } });
+  });
+  return () => races;
+}
+
+for (const theme of ['dark', 'light']) {
+  test(`countdown and race days, ${theme}`, async ({ page, isMobile }) => {
+    await show(page, { data: raced, theme });
+    const countdown = page.locator('.countdown');
+    await expect(countdown).toContainText('9 weeks to מרתון הדגמה');
+    await expect(countdown).toContainText('42.2 km');
+    await expect(page.locator('.race')).toContainText('City run');
+    await expect(page.locator('.week > li')).toHaveCount(7);
+    await picture(page, `race-week-list-${theme}`);
+    const next = page.getByRole('button', { name: 'Next week' });
+    await next.click();
+    await expect(countdown).toContainText('8 weeks to');
+    await expect(page.locator('.race')).toContainText('חצי מרתון הדגמה');
+    await expect(page.getByText('Your coach hasn’t published this week')).toBeVisible();
+    await picture(page, `race-next-week-${theme}`);
+    while (await next.isEnabled()) await next.click();
+    await expect(countdown).toContainText('Race week: מרתון הדגמה');
+    await expect(page.locator('.race')).toContainText('מרתון הדגמה');
+    await page.getByRole('button', { name: 'Month', exact: true }).click();
+    const first = page.locator('.cell .weeks').first();
+    await expect(first.locator(isMobile ? '.tiny' : '.full')).toBeVisible();
+    await page.locator(`.cell[aria-label*="City run"]`).click();
+    await expect(page.locator('.side')).toContainText('City run');
+    await expect(page.locator('.cell[aria-label*="9 weeks to your primary race"]')).toHaveCount(1);
+    await picture(page, `race-month-${theme}`);
+    await page.locator('.side').getByRole('button', { name: 'Open races' }).click();
+    await expect(page.locator('.races').first().locator('li').first()).toContainText('Primary');
+    await expect(page.getByRole('heading', { name: 'Past races' })).toBeVisible();
+    await picture(page, `races-${theme}`);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.locator('.month')).toBeVisible();
+  });
+  test(`find and add a race, ${theme}`, async ({ page }) => {
+    await show(page, { theme });
+    const races = await keepRaces(page, plan);
+    await page.getByRole('button', { name: 'Races' }).click();
+    await expect(page.getByText('No upcoming races')).toBeVisible();
+    await page.getByRole('button', { name: 'Add race' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Search by name').fill('marathon');
+    await expect(dialog).toContainText('Showing 30 of 41');
+    await picture(page, `race-search-${theme}`);
+    await dialog.getByLabel('Search by name').fill('מרתון');
+    await expect(dialog.locator('.found li')).toHaveCount(1);
+    await dialog.getByRole('button', { name: /מרתון החוף/ }).click();
+    await expect(dialog.getByLabel('Name')).toHaveValue('מרתון החוף');
+    await expect(dialog.getByLabel('Primary race')).toBeChecked();
+    await dialog.getByRole('button', { name: '21.1' }).click();
+    await expect(dialog.getByLabel('Distance in km')).toHaveValue('21.1');
+    await dialog.getByLabel('Name').fill('Coast half');
+    await picture(page, `race-form-${theme}`);
+    await dialog.getByRole('button', { name: 'Add race' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator('.races')).toContainText('Coast half');
+    expect(races()).toMatchObject([{ name: 'Coast half', date: raceList.races[0]!.date, distance: 21.1, url: 'https://coast.example.com/', primary: true }]);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.locator('.countdown')).toContainText('Coast half');
+  });
+}
+
+test('enter a race by hand after an empty search, edit it, and delete it', async ({ page }) => {
+  await show(page, { data: raced, path: '/#races' });
+  const races = await keepRaces(page, raced);
+  await page.getByRole('button', { name: 'Add race' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Search by name').fill('Village 10k');
+  await expect(dialog).toContainText('No upcoming race found');
+  await dialog.getByRole('button', { name: 'Enter it myself' }).click();
+  await expect(dialog.getByLabel('Name')).toHaveValue('Village 10k');
+  await expect(dialog.getByLabel('Primary race')).not.toBeChecked();
+  await dialog.getByLabel('Date').fill(primaryDate);
+  await dialog.getByLabel('Link').fill('http://village.example.com');
+  await dialog.getByLabel('Primary race').check();
+  await expect(dialog).toContainText('Replaces מרתון הדגמה');
+  await dialog.getByRole('button', { name: 'Add race' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('starts with https://');
+  await picture(page, 'race-form-problem');
+  await dialog.getByLabel('Link').fill('village.example.com');
+  await dialog.getByRole('button', { name: 'Add race' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(races().filter((r) => r.primary)).toMatchObject([{ name: 'Village 10k', distance: null, url: 'https://village.example.com' }]);
+
+  await page.getByRole('button', { name: 'Edit Village 10k' }).click();
+  await dialog.getByLabel('Distance in km').fill('10');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.races').first()).toContainText('10 km');
+  await page.getByRole('button', { name: 'Edit Village 10k' }).click();
+  await dialog.getByRole('button', { name: 'Delete race' }).click();
+  await dialog.getByRole('button', { name: 'Yes, delete this race' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(races().map((r) => r.name)).not.toContain('Village 10k');
+});
+
+test('a race can be entered when the lists can’t be loaded', async ({ page }) => {
+  await show(page, { path: '/#races' });
+  const races = await keepRaces(page, plan);
+  await page.route('**/api/race-search', (r) => r.fulfill({ json: { races: [], updated: { runpanel: null, rundida: null } } }));
+  await page.getByRole('button', { name: 'Add race' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('couldn’t be loaded');
+  await dialog.getByRole('button', { name: 'Enter it myself' }).click();
+  await dialog.getByLabel('Name').fill('My race');
+  await dialog.getByLabel('Date').fill(primaryDate);
+  await dialog.getByRole('button', { name: 'Add race' }).click();
+  await expect(page.locator('.races')).toContainText('My race');
+  expect(races()).toHaveLength(1);
+});
+
+test('a plan saved before races existed still opens', async ({ page }) => {
+  await show(page);
+  await page.route('**/api/**', (r) => r.abort());
+  await page.evaluate(() => {
+    const { races: _, ...old } = JSON.parse(localStorage.getItem('plan-v1')!) as Record<string, unknown>;
+    localStorage.setItem('plan-v1', JSON.stringify(old));
+  });
+  await page.reload();
+  await expect(page.locator('.week')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('You’re offline');
+  // Being offline is the point here. Anything else is still a problem.
+  problems = problems.filter((p) => !p.includes('net::ERR_FAILED'));
+});
+
+test('long race names wrap', async ({ page }) => {
+  const name = 'אבגדהו'.repeat(30);
+  await show(page, { data: { ...raced, races: raced.races.map((r) => ({ ...r, name })) } });
+  await expect(page.locator('.countdown')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Races' }).click();
+  await expect(page.locator('.races').first()).toBeVisible();
 });

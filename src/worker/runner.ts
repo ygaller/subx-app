@@ -38,6 +38,7 @@ export class Runner extends DurableObject<Env> {
       paused: async () => this.directory.paused(),
       pause: async () => this.directory.pause(),
       pushKey: async () => this.directory.pushKey(),
+      raceList: async () => this.directory.raceList(),
       wake: (endpoint) => this.wakeDevice(endpoint),
       reschedule: () => this.schedule(),
       listCalendar: async (current, previous) => {

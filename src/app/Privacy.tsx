@@ -7,7 +7,7 @@ export function Privacy({ onBack }: { onBack: () => void }) {
       <div className="bar"><IconButton icon="prev" label="Back" onClick={onBack} /><h1>What this app stores</h1></div>
       <p className="lead">This app keeps your training plan so you can use it on all your devices. It never stores your password, or anything from Garmin.</p>
       <h2>Stored on our server</h2>
-      <ul><li>Your workouts, your coach’s notes, and what changed in them</li><li>Your ticks, moved days and settings</li><li>When you sent a workout to your watch</li><li>Your calendar link, if you use it</li><li>An address for sending notifications to your phone, if you turn them on</li></ul>
+      <ul><li>Your workouts, your coach’s notes, and what changed in them</li><li>Your ticks, moved days and settings</li><li>Races you add</li><li>When you sent a workout to your watch</li><li>Your calendar link, if you use it</li><li>An address for sending notifications to your phone, if you turn them on</li></ul>
       <p>Your coach’s notes are stored as written. If they mention an injury or anything else about your health, that is stored too.</p>
       <h2>Only on your device</h2>
       <ul><li>What keeps you signed in</li><li>A copy of your plan, so the app works offline</li></ul>

@@ -1,5 +1,5 @@
 import { type APIRequestContext, expect, test } from '@playwright/test';
-import type { Plan } from '../src/shared/api.ts';
+import type { Plan, RaceList } from '../src/shared/api.ts';
 import { mint } from './keys.ts';
 
 const ORIGIN = 'http://localhost:8798';
@@ -20,7 +20,7 @@ async function runner(request: APIRequestContext, { ready = true } = {}) {
 }
 const ROUTES: [string, string, unknown?][] = [
   ['GET', '/api/plan'], ['POST', '/api/start', { timeZone: 'Asia/Jerusalem' }], ['POST', '/api/refresh'], ['POST', '/api/state', {}], ['POST', '/api/seen', {}],
-  ['PUT', '/api/settings', {}], ['POST', '/api/garmin', {}], ['POST', '/api/calendar', {}], ['GET', '/api/push'], ['POST', '/api/push', {}], ['DELETE', '/api/push', {}], ['POST', '/api/push/test', {}], ['DELETE', '/api/data'], ['GET', '/api/anything'],
+  ['PUT', '/api/settings', {}], ['POST', '/api/garmin', {}], ['POST', '/api/calendar', {}], ['GET', '/api/race-search'], ['PUT', '/api/races/shared-id', {}], ['DELETE', '/api/races/shared-id'], ['GET', '/api/push'], ['POST', '/api/push', {}], ['DELETE', '/api/push', {}], ['POST', '/api/push/test', {}], ['DELETE', '/api/data'], ['GET', '/api/anything'],
 ];
 
 test('each runner sees and changes only their own data', async ({ request }) => {
@@ -194,4 +194,31 @@ test('new data survives an alarm right after signing in', async ({ request }) =>
   const { path } = (await (await a.call('POST', '/api/calendar', {})).json()) as { path: string };
   await request.get(`/test/alarm?calendar=${path.slice(10, -4)}`);
   expect((await a.call('GET', '/api/plan')).status()).toBe(200);
+});
+
+test('races are private, and deleted with the rest', async ({ request }) => {
+  const [a, b] = await Promise.all([runner(request), runner(request)]);
+  const race = (name: string) => ({ name, date: '2088-06-01', distance: 42.2, url: null, primary: true });
+  // The same id on purpose: it must only ever mean the runner's own race.
+  expect((await a.call('PUT', '/api/races/shared-id', race('race of A'))).status()).toBe(200);
+  expect((await b.plan()).races).toEqual([]);
+  expect((await b.call('PUT', '/api/races/shared-id', race('race of B'))).status()).toBe(200);
+  expect((await a.plan()).races).toMatchObject([{ name: 'race of A', primary: true }]);
+  expect((await b.call('DELETE', '/api/races/shared-id')).status()).toBe(200);
+  expect((await a.plan()).races).toHaveLength(1);
+  const { path } = (await (await a.call('POST', '/api/calendar', {})).json()) as { path: string };
+  expect(await (await request.get(path)).text()).not.toContain('race of A');
+  await a.call('DELETE', '/api/data');
+  await a.call('POST', '/api/start', { timeZone: 'Asia/Jerusalem' });
+  expect((await a.plan()).races).toEqual([]);
+});
+
+test('everyone shares one download of the race lists, which says nothing about them', async ({ request }) => {
+  const [a, b] = await Promise.all([runner(request), runner(request)]);
+  const lists = await Promise.all([a, b, a].map(async (r) => (await (await r.call('GET', '/api/race-search')).json()) as RaceList));
+  expect(lists[0]!.races).toHaveLength(57);
+  expect(lists[1]).toEqual(lists[0]);
+  const asked = (await (await request.get('/test/race-requests')).json()) as string[];
+  expect(asked).toHaveLength(2);
+  for (const secret of [a.name, b.name, a.token, 'authorization', 'cookie']) expect(asked.join().toLowerCase()).not.toContain(secret.toLowerCase());
 });

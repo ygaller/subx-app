@@ -1,4 +1,4 @@
-import type { Plan, PlanWorkout } from '../src/shared/api.ts';
+import type { FoundRace, Plan, PlanWorkout, RaceList } from '../src/shared/api.ts';
 import { addDays, localDate, weekStart } from '../src/shared/dates.ts';
 import type { Duration, Repeat, Step, Target } from '../src/shared/plan.ts';
 
@@ -34,7 +34,31 @@ export const plan: Plan = {
     w('long', 6, 'שבת ארוכה', [step(km(5), pace(380)), step(km(5), pace(365)), step(km(6), pace(345))]),
   ],
   removed: [{ key: 'gone', at: Date.now() - 60_000, date: addDays(sunday, 5), name: 'Hills' }],
+  races: [],
   sync: { lastSuccess: Date.now() - 120_000, error: null, errorSince: null },
   trackedFrom: addDays(sunday, -7),
   settings: { timeZone: TIME_ZONE, weekStart: 0, checks: '3' },
+};
+
+export const primaryDate = addDays(sunday, 9 * 7 + 5);
+/** The same plan with a primary race in nine weeks, one on a rest day this week, one next week and one long ago. */
+export const raced: Plan = {
+  ...plan,
+  races: [
+    { id: 'race-past', name: 'Old race', date: addDays(sunday, -30), distance: 10, url: null, primary: false },
+    { id: 'race-rest', name: 'City run', date: addDays(sunday, 2), distance: 5, url: null, primary: false },
+    { id: 'race-next', name: 'חצי מרתון הדגמה', date: addDays(sunday, 9), distance: 21.1, url: null, primary: false },
+    { id: 'race-main', name: 'מרתון הדגמה', date: primaryDate, distance: 42.2, url: 'https://race.example.com/', primary: true },
+  ],
+};
+const found = (name: string, days: number, over: Partial<FoundRace> = {}): FoundRace =>
+  ({ name, date: addDays(sunday, days), distances: [], url: null, city: '', country: 'IL', source: 'runpanel', ...over });
+export const raceList: RaceList = {
+  races: [
+    found('מרתון החוף', 40, { distances: [5, 10, 21.1, 42.2], url: 'https://coast.example.com/' }),
+    found('מרתון ישן', -20),
+    found('Invented City Marathon', 300, { distances: [42.2], city: 'Amsterdam', country: 'NL', url: 'https://rundida.com/marathon/invented/', source: 'rundida' }),
+    ...Array.from({ length: 40 }, (_, i) => found(`Town ${i + 1} Marathon`, 60 + i, { distances: [42.2], city: 'Town', country: 'US', source: 'rundida' })),
+  ],
+  updated: { runpanel: Date.now(), rundida: Date.now() },
 };

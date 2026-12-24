@@ -18,6 +18,13 @@ export function workoutDate(dateObject: string): string {
   return new Date(Date.parse(dateObject) + 12 * 3_600_000).toISOString().slice(0, 10);
 }
 
+/** A real calendar date of this century, written YYYY-MM-DD. */
+export function isDate(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^20\d\d-\d\d-\d\d$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
+}
+
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);

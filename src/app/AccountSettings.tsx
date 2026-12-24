@@ -33,7 +33,7 @@ export function AccountSettings({ onPrivacy }: { onPrivacy: () => void }) {
       </div>
       <dialog ref={dialog} aria-labelledby="delete-title">
         <h2 id="delete-title">Delete your data from this app?</h2>
-        <p>This deletes your saved plan, ticks, moved days and settings, stops your calendar link, and signs you out. It can’t be undone.</p>
+        <p>This deletes your saved plan, ticks, moved days, races and settings, stops your calendar link, and signs you out. It can’t be undone.</p>
         <p>Your sub-x account and your coach’s plan aren’t affected.</p>
         <div className="nav">
           <button className="btn danger" disabled={busy} onClick={() => void run(deleteData)}>Delete my data</button>
