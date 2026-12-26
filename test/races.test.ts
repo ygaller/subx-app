@@ -16,8 +16,19 @@ describe('countdown', () => {
     expect(weeks('2026-12-20', 0, '2026-12-24', { date: '2027-01-03' })).toBe(2);
     expect(weeks('2026-12-21', 1, '2026-12-24', { date: '2027-01-03' })).toBe(1);
   });
-  it('is absent for past weeks, after the race, and without a primary race', () => {
-    expect(weeks('2026-12-13', 0, '2026-12-24')).toBeNull();
+  it('counts each week to the primary race that comes next from there', () => {
+    const races = [race({ id: 'later', date: '2027-02-26' }), race({ id: 'old', date: '2026-11-20' }), race({ id: 'minor', date: '2026-12-01', primary: false })];
+    const at = (first: string, today = '2026-12-24') => { const next = countdown(races, first, 0, today); return next && [next.race.id, next.weeks]; };
+    expect(at('2026-11-01')).toEqual(['old', 2]);
+    expect(at('2026-11-15')).toEqual(['old', 0]);
+    expect(at('2026-11-22')).toEqual(['later', 13]);
+    expect(at('2026-12-20')).toEqual(['later', 9]);
+    expect(at('2027-02-28')).toBeNull();
+    // Later in the same week, the race just run is no longer next.
+    expect(at('2026-11-15', '2026-11-20')).toEqual(['old', 0]);
+    expect(at('2026-11-15', '2026-11-21')).toEqual(['later', 14]);
+  });
+  it('is absent after the last primary race, and without one', () => {
     expect(weeks('2027-02-28', 0, '2026-12-24')).toBeNull();
     expect(weeks('2027-02-21', 0, '2027-02-26')).toBe(0);
     expect(weeks('2027-02-21', 0, '2027-02-27')).toBeNull();

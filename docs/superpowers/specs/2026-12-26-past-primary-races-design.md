@@ -10,12 +10,14 @@ choosing the next one silently removes the mark from the last.
 - Saving an upcoming race as primary replaces the other upcoming one only. That includes moving a past primary race
   to a future date. The form says which race is replaced.
 - A primary race keeps its mark once it is over.
-- Form: a new race with a past date starts unticked. The text says "Past races can be primary too. The app counts down
-  only to upcoming ones."
+- Form: a new race with a past date starts unticked. The text says "Past races can be primary too. The weeks before
+  this one count down to it."
 - Search still covers upcoming races only, and says to enter past races yourself.
-- The countdown doesn't change. Marks that were already replaced can't be recovered.
+- Each week counts down to the primary race that comes next from that week, so past weeks count down to past races. In
+  the current week, a race that is over is no longer next. Weeks after the last primary race show no countdown.
+- Marks that were already replaced can't be recovered.
 
-This replaces "At most one race is primary" in `2026-12-24-races-design.md`.
+This replaces "At most one race is primary" and "It isn't shown for past weeks" in `2026-12-24-races-design.md`.
 
 ## Approaches
 
