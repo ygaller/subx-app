@@ -94,7 +94,7 @@ export function Month({ state, month, today, now, selected, onMonth, onSelect, o
       <section className="side" aria-label="Selected day">
         {day && racing(day).map((r) => (
           <div key={r.id} className="pick">
-            <p className="sum">{r.primary && r.date >= today ? 'Primary race' : 'Race'}</p>
+            <p className="sum">{r.primary ? 'Primary race' : 'Race'}</p>
             <h2><bdi>{r.name}</bdi></h2>
             <p className="sum">{raceDetails(r, today)}</p>
             <div className="nav"><button className="btn" onClick={onRaces}>Open races</button></div>

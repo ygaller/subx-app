@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { Plan } from '../src/shared/api.ts';
-import { plan, primaryDate, raced, raceList } from './plan.ts';
+import { addDays, localDate } from '../src/shared/dates.ts';
+import { plan, primaryDate, raced, raceList, sunday, TIME_ZONE } from './plan.ts';
 
 let problems: string[];
 
@@ -417,12 +418,13 @@ test('notification settings', async ({ page }) => {
 /** A stand-in that keeps races, like the server. */
 async function keepRaces(page: Page, start: Plan) {
   let races = start.races;
+  const today = localDate(new Date(), TIME_ZONE);
   await page.route('**/api/plan', (r) => r.fulfill({ json: { ...start, races } }));
   await page.route('**/api/race-search', (r) => r.fulfill({ json: raceList }));
   await page.route('**/api/races/*', (r) => {
     const id = r.request().url().split('/').at(-1)!;
     const race = r.request().method() === 'PUT' ? { id, ...(r.request().postDataJSON() as Omit<Plan['races'][number], 'id'>) } : null;
-    races = [...races.filter((x) => x.id !== id).map((x) => (race?.primary ? { ...x, primary: false } : x)), ...(race ? [race] : [])].sort((a, b) => a.date.localeCompare(b.date));
+    races = [...races.filter((x) => x.id !== id).map((x) => (race?.primary && race.date >= today && x.date >= today ? { ...x, primary: false } : x)), ...(race ? [race] : [])].sort((a, b) => a.date.localeCompare(b.date));
     return r.fulfill({ json: { ok: true } });
   });
   return () => races;
@@ -456,6 +458,7 @@ for (const theme of ['dark', 'light']) {
     await page.locator('.side').getByRole('button', { name: 'Open races' }).click();
     await expect(page.locator('.races').first().locator('li').first()).toContainText('Primary');
     await expect(page.getByRole('heading', { name: 'Past races' })).toBeVisible();
+    await expect(page.locator('.races').last().locator('li', { hasText: 'Old race' })).toContainText('Primary');
     await picture(page, `races-${theme}`);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page.locator('.month')).toBeVisible();
@@ -508,7 +511,7 @@ test('enter a race by hand after an empty search, edit it, and delete it', async
   await dialog.getByLabel('Link').fill('village.example.com');
   await dialog.getByRole('button', { name: 'Add race' }).click();
   await expect(dialog).toHaveCount(0);
-  expect(races().filter((r) => r.primary)).toMatchObject([{ name: 'Village 10k', distance: null, url: 'https://village.example.com' }]);
+  expect(races().filter((r) => r.primary)).toMatchObject([{ name: 'Old race' }, { name: 'Village 10k', distance: null, url: 'https://village.example.com' }]);
 
   await page.getByRole('button', { name: 'Edit Village 10k' }).click();
   await dialog.getByLabel('Distance in km').fill('10');
@@ -519,6 +522,63 @@ test('enter a race by hand after an empty search, edit it, and delete it', async
   await dialog.getByRole('button', { name: 'Yes, delete this race' }).click();
   await expect(dialog).toHaveCount(0);
   expect(races().map((r) => r.name)).not.toContain('Village 10k');
+});
+
+test('past races can be primary beside the upcoming one', async ({ page }) => {
+  await show(page, { data: raced, path: '/#races' });
+  const races = await keepRaces(page, raced);
+  const primaries = () => races().filter((r) => r.primary).map((r) => r.name);
+  await page.getByRole('button', { name: 'Add race' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Enter past races yourself');
+  await dialog.getByRole('button', { name: 'Enter it myself' }).click();
+  await dialog.getByLabel('Name').fill('First marathon');
+  await dialog.getByLabel('Date').fill(addDays(sunday, -400));
+  const box = dialog.getByLabel('Primary race');
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await expect(dialog).toContainText('Past races can be primary too');
+  await expect(dialog).not.toContainText('Replaces');
+  await picture(page, 'race-form-past');
+  await dialog.getByRole('button', { name: 'Add race' }).click();
+  await expect(page.locator('.races').last().locator('li', { hasText: 'First marathon' })).toContainText('Primary');
+  expect(primaries()).toEqual(['First marathon', 'Old race', 'מרתון הדגמה']);
+
+  await page.getByRole('button', { name: 'Edit Old race' }).click();
+  await dialog.getByLabel('Date').fill(addDays(sunday, 60));
+  await expect(dialog).toContainText('Replaces מרתון הדגמה');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(primaries()).toEqual(['First marathon', 'Old race']);
+});
+
+test('the month view shows that a past race was primary', async ({ page }) => {
+  await show(page, { data: raced });
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  const cell = page.locator('.cell:not(.out)[aria-label*="Old race"]');
+  await expect(async () => {
+    if (!(await cell.count())) await page.getByRole('button', { name: 'Previous month' }).click();
+    await expect(cell).toHaveCount(1, { timeout: 500 });
+  }).toPass();
+  await cell.click();
+  await expect(page.locator('.side')).toContainText('Primary race');
+});
+
+test('a new race starts as primary only when it is upcoming', async ({ page }) => {
+  await show(page, { path: '/#races' });
+  await keepRaces(page, plan);
+  await page.getByRole('button', { name: 'Add race' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Enter it myself' }).click();
+  const box = dialog.getByLabel('Primary race');
+  await expect(box).toBeChecked();
+  await dialog.getByLabel('Date').fill(addDays(sunday, -30));
+  await expect(box).not.toBeChecked();
+  await dialog.getByLabel('Date').fill(primaryDate);
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await dialog.getByLabel('Date').fill(addDays(sunday, 40));
+  await expect(box).not.toBeChecked();
 });
 
 test('a race can be entered when the lists can’t be loaded', async ({ page }) => {

@@ -25,9 +25,9 @@ export function Countdown({ plan, first, today, onRaces }: { plan: Plan; first: 
   );
 }
 
-type Draft = Omit<Race, 'id' | 'distance'> & { id: string | null; distance: string; offered: number[] };
-const empty = (plan: Plan, today: string, name = ''): Draft =>
-  ({ id: null, name, date: '', distance: '', url: null, primary: !primaryRace(plan.races, today), offered: [] });
+/** `primary` is null until the runner chooses. */
+type Draft = Omit<Race, 'id' | 'distance' | 'primary'> & { id: string | null; distance: string; primary: boolean | null; offered: number[] };
+const empty = (name = ''): Draft => ({ id: null, name, date: '', distance: '', url: null, primary: null, offered: [] });
 
 function RaceForm({ start, plan, today, onDone, onCancel }: { start: Draft; plan: Plan; today: string; onDone: () => void; onCancel: () => void }) {
   const [draft, setDraft] = useState(start);
@@ -36,7 +36,9 @@ function RaceForm({ start, plan, today, onDone, onCancel }: { start: Draft; plan
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState('');
   const set = (change: Partial<Draft>) => setDraft({ ...draft, ...change });
-  const replaced = primaryRace(plan.races.filter((r) => r.id !== id), today);
+  const over = draft.date !== '' && draft.date < today;
+  const other = primaryRace(plan.races.filter((r) => r.id !== id), today);
+  const primary = draft.primary ?? (!over && !other);
 
   const run = async (task: () => Promise<string>) => {
     setBusy(true);
@@ -51,7 +53,7 @@ function RaceForm({ start, plan, today, onDone, onCancel }: { start: Draft; plan
     const url = !typed ? null : /^[a-z]+:/i.test(typed) ? typed : `https://${typed}`;
     if (!draft.name.trim()) return setProblem('Enter a name.');
     if (url && !(url.startsWith('https://') && URL.canParse(url))) return setProblem('The link must be a web address that starts with https://');
-    void run(() => saveRace({ id, name: draft.name.trim(), date: draft.date, distance: draft.distance ? Number(draft.distance) : null, url, primary: draft.primary }));
+    void run(() => saveRace({ id, name: draft.name.trim(), date: draft.date, distance: draft.distance ? Number(draft.distance) : null, url, primary }));
   };
   return (
     <form className="race-form" onSubmit={submit}>
@@ -69,8 +71,12 @@ function RaceForm({ start, plan, today, onDone, onCancel }: { start: Draft; plan
       <input id="race-distance" type="number" inputMode="decimal" min="0.01" max="1000" step="any" value={draft.distance} onChange={(e) => set({ distance: e.target.value })} />
       <label htmlFor="race-url">Link (optional)</label>
       <input id="race-url" inputMode="url" autoCapitalize="none" autoComplete="off" dir="ltr" maxLength={2000} value={draft.url ?? ''} onChange={(e) => set({ url: e.target.value })} />
-      <label className="check"><input type="checkbox" checked={draft.primary} onChange={(e) => set({ primary: e.target.checked })} />Primary race</label>
-      <p className="sum">{draft.primary && replaced ? <>Replaces <bdi>{replaced.name}</bdi> as the race you count down to.</> : 'The app counts down to your primary race.'}</p>
+      <label className="check"><input type="checkbox" checked={primary} onChange={(e) => set({ primary: e.target.checked })} />Primary race</label>
+      <p className="sum">
+        {over ? 'Past races can be primary too. The app counts down only to upcoming ones.'
+          : primary && other ? <>Replaces <bdi>{other.name}</bdi> as the race you count down to.</>
+          : 'The app counts down to your primary race.'}
+      </p>
       <p className="error" role="alert">{problem}</p>
       <div className="nav">
         <button className="btn main-btn" disabled={busy}>{start.id ? 'Save' : 'Add race'}</button>
@@ -104,7 +110,7 @@ function Search({ today, onPick, onOwn, onCancel }: { today: string; onPick: (ra
       <h2>Add race</h2>
       <label htmlFor="race-search">Search by name</label>
       <input id="race-search" type="search" dir="auto" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
-      <p className="sum">Hebrew for races in Israel, English for marathons abroad.</p>
+      <p className="sum">Hebrew for races in Israel, English for marathons abroad. Only upcoming races are listed. Enter past races yourself.</p>
       <div role="status">
         {list === 'loading' ? <p>Loading races…</p>
           : !loaded ? <p>The race lists couldn’t be loaded. You can still enter your race yourself.</p>
@@ -140,7 +146,7 @@ export function Races({ plan, today, onBack }: { plan: Plan; today: string; onBa
   useEffect(() => { if (step !== 'closed' && !dialog.current!.open) dialog.current!.showModal(); }, [step]);
   const close = () => dialog.current!.close();
   const edit = (r: Race) => setStep({ ...r, distance: r.distance ? String(r.distance) : '', offered: [] });
-  const pick = (r: FoundRace) => setStep({ ...empty(plan, today, r.name), date: r.date, distance: r.distances.length === 1 ? String(r.distances[0]) : '', url: r.url, offered: r.distances });
+  const pick = (r: FoundRace) => setStep({ ...empty(r.name), date: r.date, distance: r.distances.length === 1 ? String(r.distances[0]) : '', url: r.url, offered: r.distances });
 
   const coming = plan.races.filter((r) => r.date >= today).sort((a, b) => Number(b.primary) - Number(a.primary) || a.date.localeCompare(b.date));
   const past = plan.races.filter((r) => r.date < today).sort((a, b) => b.date.localeCompare(a.date));
@@ -149,7 +155,7 @@ export function Races({ plan, today, onBack }: { plan: Plan; today: string; onBa
       {races.map((r) => (
         <li key={r.id}>
           <div>
-            <p className="name"><bdi>{r.name}</bdi>{r.primary && r.date >= today && <span className="tag">Primary</span>}</p>
+            <p className="name"><bdi>{r.name}</bdi>{r.primary && <span className="tag">Primary</span>}</p>
             <p className="sum">{[raceDate(r.date), r.distance && `${r.distance} km`].filter(Boolean).join(' · ')}</p>
             {r.url && <a href={r.url} target="_blank" rel="noreferrer" aria-label={`Race website: ${r.name}`}>Race website</a>}
           </div>
@@ -166,7 +172,7 @@ export function Races({ plan, today, onBack }: { plan: Plan; today: string; onBa
       {coming.length ? rows(coming) : <div className="none"><h2>No upcoming races</h2><p>Add the race you’re training for to see how many weeks are left.</p></div>}
       {past.length > 0 && <><h2 className="group">Past races</h2>{rows(past)}</>}
       <dialog ref={dialog} aria-label="Race" onClose={() => setStep('closed')} onClick={(e) => e.target === dialog.current && step === 'search' && close()}>
-        {step === 'search' ? <Search today={today} onPick={pick} onOwn={(name) => setStep(empty(plan, today, name))} onCancel={close} />
+        {step === 'search' ? <Search today={today} onPick={pick} onOwn={(name) => setStep(empty(name))} onCancel={close} />
           : step !== 'closed' && <RaceForm start={step} plan={plan} today={today} onDone={close} onCancel={close} />}
       </dialog>
     </main>

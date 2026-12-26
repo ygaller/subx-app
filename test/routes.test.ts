@@ -177,12 +177,36 @@ describe('races', () => {
     for (let i = 0; i < 2; i++) expect((await call('DELETE', '/api/races/race-one')).status).toBe(200);
     expect((await plan()).races).toEqual([]);
   });
-  it('has one primary race at most, sorted by date', async () => {
-    await put('race-one');
-    await put('race-two', { date: '2027-01-08' });
+  it('has one upcoming primary race at most, sorted by date', async () => {
+    await put('race-one', { date: '2088-02-26' });
+    await put('race-two', { date: '2088-01-08' });
     expect((await plan()).races.map((r) => [r.id, r.primary])).toEqual([['race-two', true], ['race-one', false]]);
-    await put('race-two', { date: '2027-01-08', primary: false });
+    await put('race-two', { date: '2088-01-08', primary: false });
     expect((await plan()).races.filter((r) => r.primary)).toEqual([]);
+  });
+  const primaries = async () => (await plan()).races.filter((r) => r.primary).map((r) => r.id);
+  it('keeps every past primary race beside the upcoming one', async () => {
+    await put('upcoming', { date: '2088-01-08' });
+    await put('past-one', { date: '2020-01-08' });
+    await put('past-two', { date: '2021-01-08' });
+    expect(await primaries()).toEqual(['past-one', 'past-two', 'upcoming']);
+    await put('upcoming-two', { date: '2088-02-08' });
+    expect(await primaries()).toEqual(['past-one', 'past-two', 'upcoming-two']);
+    await put('past-one', { date: '2088-03-08' });
+    expect(await primaries()).toEqual(['past-two', 'past-one']);
+  });
+  it('counts a race today as upcoming, in the runner’s time zone', async () => {
+    await call('PUT', '/api/settings', { body: { timeZone: 'Pacific/Kiritimati' } });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2027-03-10T12:00:00Z') }); // Already 11 March there.
+    try {
+      await put('yesterday', { date: '2027-03-10' });
+      await put('race-today', { date: '2027-03-11' });
+      expect(await primaries()).toEqual(['yesterday', 'race-today']);
+      await put('race-later', { date: '2027-04-01' });
+      expect(await primaries()).toEqual(['yesterday', 'race-later']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it.each([
     { name: ' ' }, { name: 5 }, { name: 'x'.repeat(201) }, { date: '2027-02-30' }, { date: '27-02-26' }, { date: '9999-01-01' }, { distance: 0 }, { distance: '5' }, { distance: 5000 },
