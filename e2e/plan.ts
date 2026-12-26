@@ -41,11 +41,11 @@ export const plan: Plan = {
 };
 
 export const primaryDate = addDays(sunday, 9 * 7 + 5);
-/** The same plan with a primary race in nine weeks, one on a rest day this week, one next week and one long ago. */
+/** The same plan with a primary race in nine weeks, one on a rest day this week, one next week and a primary one long ago. */
 export const raced: Plan = {
   ...plan,
   races: [
-    { id: 'race-past', name: 'Old race', date: addDays(sunday, -30), distance: 10, url: null, primary: false },
+    { id: 'race-past', name: 'Old race', date: addDays(sunday, -30), distance: 10, url: null, primary: true },
     { id: 'race-rest', name: 'City run', date: addDays(sunday, 2), distance: 5, url: null, primary: false },
     { id: 'race-next', name: 'חצי מרתון הדגמה', date: addDays(sunday, 9), distance: 21.1, url: null, primary: false },
     { id: 'race-main', name: 'מרתון הדגמה', date: primaryDate, distance: 42.2, url: 'https://race.example.com/', primary: true },

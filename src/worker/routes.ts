@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { Plan, PlanWorkout, Race, RaceList, Snapshot } from '../shared/api.ts';
-import { addDays, isDate, utcDate, weekStart } from '../shared/dates.ts';
+import { addDays, isDate, localDate, utcDate, weekStart } from '../shared/dates.ts';
 import { isThresholdPace } from '../shared/load.ts';
 import type { WorkoutContent } from '../shared/plan.ts';
 import { type Checks, isChecks } from '../shared/schedule.ts';
@@ -197,8 +197,11 @@ app.put('/api/races/:id', async (c) => {
   const { DB } = c.env;
   const others = await DB.prepare('SELECT COUNT(*) AS n FROM races WHERE id != ?').bind(id).first<{ n: number }>();
   if (others!.n >= MAX_RACES) return c.json({ error: 'too-many' }, 400);
+  const zone = await DB.prepare('SELECT time_zone FROM settings').first<{ time_zone: string | null }>();
+  const today = localDate(new Date(), zone?.time_zone ?? 'UTC');
   await DB.batch([
-    ...(primary ? [DB.prepare('UPDATE races SET is_primary = 0 WHERE id != ?').bind(id)] : []),
+    // One upcoming primary race at most. Past ones keep their mark.
+    ...(primary && date >= today ? [DB.prepare('UPDATE races SET is_primary = 0 WHERE id != ? AND date >= ?').bind(id, today)] : []),
     DB.prepare(`INSERT INTO races (id, name, date, distance, url, is_primary) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE
       SET name = excluded.name, date = excluded.date, distance = excluded.distance, url = excluded.url, is_primary = excluded.is_primary`)
       .bind(id, title, date, distance as number | null, url as string | null, Number(primary)),

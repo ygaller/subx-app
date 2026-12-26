@@ -23,7 +23,16 @@ it('adds races to a runner who already has data', () => {
   migrate(storage);
   expect(db.prepare('SELECT key, done FROM user_state').all()).toMatchObject([{ key: 'kept', done: 1 }]);
   db.exec("INSERT INTO races (id, name, date, is_primary) VALUES ('a', 'A', '2027-01-01', 1), ('b', 'B', '2027-01-02', 0), ('c', 'C', '2027-01-03', 0)");
-  expect(() => db.exec("UPDATE races SET is_primary = 1 WHERE id = 'b'")).toThrow(/UNIQUE/);
+  expect(db.prepare('SELECT id FROM races WHERE is_primary = 1').all()).toMatchObject([{ id: 'a' }]);
+});
+
+it('allows more than one primary race for a runner who already has one', () => {
+  const { db, storage } = released(4);
+  db.exec("INSERT INTO races (id, name, date, is_primary) VALUES ('a', 'A', '2026-01-01', 1), ('b', 'B', '2027-01-02', 0)");
+  migrate(storage);
+  migrate(storage);
+  db.exec("UPDATE races SET is_primary = 1 WHERE id = 'b'");
+  expect(db.prepare('SELECT id, is_primary FROM races ORDER BY id').all()).toMatchObject([{ id: 'a', is_primary: 1 }, { id: 'b', is_primary: 1 }]);
 });
 
 it('adds the threshold pace to a runner who already has settings and races', () => {
