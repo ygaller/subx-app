@@ -73,9 +73,9 @@ function RaceForm({ start, plan, today, onDone, onCancel }: { start: Draft; plan
       <input id="race-url" inputMode="url" autoCapitalize="none" autoComplete="off" dir="ltr" maxLength={2000} value={draft.url ?? ''} onChange={(e) => set({ url: e.target.value })} />
       <label className="check"><input type="checkbox" checked={primary} onChange={(e) => set({ primary: e.target.checked })} />Primary race</label>
       <p className="sum">
-        {over ? 'Past races can be primary too. The app counts down only to upcoming ones.'
+        {over ? 'Past races can be primary too. The weeks before this one count down to it.'
           : primary && other ? <>Replaces <bdi>{other.name}</bdi> as the race you count down to.</>
-          : 'The app counts down to your primary race.'}
+          : 'Each week counts down to your next primary race.'}
       </p>
       <p className="error" role="alert">{problem}</p>
       <div className="nav">

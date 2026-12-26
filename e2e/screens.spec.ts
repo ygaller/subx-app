@@ -562,6 +562,16 @@ test('the month view shows that a past race was primary', async ({ page }) => {
   }).toPass();
   await cell.click();
   await expect(page.locator('.side')).toContainText('Primary race');
+  await expect(page.locator('.cell .weeks', { hasText: 'Race week' })).toHaveCount(1);
+  await picture(page, 'race-month-past');
+});
+
+test('a past week counts down to the primary race that came next', async ({ page }) => {
+  const races = raced.races.map((r) => (r.id === 'race-past' ? { ...r, date: addDays(sunday, -5) } : r));
+  await show(page, { data: { ...raced, races } });
+  await expect(page.locator('.countdown')).toContainText('9 weeks to מרתון הדגמה');
+  await page.getByRole('button', { name: 'Previous week' }).click();
+  await expect(page.locator('.countdown')).toContainText('Race week: Old race');
 });
 
 test('a new race starts as primary only when it is upcoming', async ({ page }) => {

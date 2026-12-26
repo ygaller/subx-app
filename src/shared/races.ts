@@ -1,15 +1,17 @@
 import type { FoundRace, Race } from './api.ts';
 import { addDays, weekStart } from './dates.ts';
 
-/** The primary race, unless it is over. */
-export const primaryRace = (races: Race[], today: string) => races.find((r) => r.primary && r.date >= today);
+/** The first primary race on or after a date. */
+export const primaryRace = (races: Race[], from: string) =>
+  races.filter((r) => r.primary && r.date >= from).sort((a, b) => a.date.localeCompare(b.date))[0];
 
-/** Weeks from the shown week to the primary race's week. Null when there is nothing to count down to. */
+/** Weeks from the shown week to the week of the primary race that comes next from there. Null when there is none. */
 export function countdown(races: Race[], first: string, startDay: number, today: string): { race: Race; weeks: number } | null {
-  const race = primaryRace(races, today);
-  if (!race || addDays(first, 6) < today) return null;
+  // This week, a race that is over is no longer next.
+  const race = primaryRace(races, first <= today && today <= addDays(first, 6) ? today : first);
+  if (!race) return null;
   const weeks = Math.round((Date.parse(weekStart(race.date, startDay)) - Date.parse(first)) / (7 * 86_400_000));
-  return weeks < 0 ? null : { race, weeks };
+  return { race, weeks };
 }
 
 export const weeksText = (weeks: number) => (weeks === 0 ? 'Race week' : `${weeks} week${weeks === 1 ? '' : 's'}`);
