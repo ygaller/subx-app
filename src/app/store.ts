@@ -1,4 +1,7 @@
-import type { Plan, Race, RaceList, StateChange } from '../shared/api.ts';
+import type { Plan, Race, RaceList, Run, StateChange } from '../shared/api.ts';
+import { addDays, localDate } from '../shared/dates.ts';
+import { type FileProblem, readGarminFile } from '../shared/garminFile.ts';
+import { mergeRuns } from '../shared/runs.ts';
 import { applyQueue } from './queue.ts';
 import { silence, turnOff } from './notifications.ts';
 import { send, signedRequest } from './request.ts';
@@ -6,11 +9,33 @@ import { endSession, isSignedIn, SessionError, signIn } from './session.ts';
 
 export type Phase = 'loading' | 'signed-out' | 'ready';
 
+/** Which workouts to show: the coach's plan, the runs from Garmin, or both. */
+export type Show = 'plan' | 'garmin' | 'both';
+
+/** Runs live on this device only. */
+export interface SavedRuns {
+  /** From sub-x. */
+  runs: Run[];
+  /** From a file the runner exported from Garmin. */
+  imported: Run[];
+  /** First day asked for so far, or null before the first load. */
+  loadedFrom: string | null;
+  /** Last day asked for. */
+  checkedTo: string | null;
+  checkedAt: number;
+  /** Everything sub-x has was loaded. */
+  complete: boolean;
+}
+
 export interface AppState {
   phase: Phase;
   plan: Plan | null;
   offline: boolean;
   refreshing: boolean;
+  show: Show;
+  runs: SavedRuns;
+  /** Runs are being loaded, back to this day so far. */
+  loadingRuns: string | null;
   /** Key of the workout being sent to Garmin. */
   sending: string | null;
   /** Why the sign-in screen is showing, when the user didn't ask for it. */
@@ -22,7 +47,10 @@ const PLAN = 'plan-v1';
 const QUEUE = 'queue-v1';
 /** Whose plan and waiting changes are saved here. */
 const ACCOUNT = 'account-v1';
+const RUNS = 'runs-v1';
+const SHOW = 'show-v1';
 const STALE = 10 * 60_000;
+const NO_RUNS: SavedRuns = { runs: [], imported: [], loadedFrom: null, checkedTo: null, checkedAt: 0, complete: false };
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -54,6 +82,7 @@ let queue = read<StateChange[]>(QUEUE, []);
 let state: AppState = {
   phase: saved ? 'ready' : 'loading',
   plan: saved && applyQueue(saved, queue),
+  show: read<Show>(SHOW, 'plan'), runs: read(RUNS, NO_RUNS), loadingRuns: null,
   offline: false, refreshing: false, sending: null, told: '', notice: '',
 };
 const listeners = new Set<() => void>();
@@ -115,8 +144,9 @@ async function leave(told: string) {
   await endSession();
   saved = null;
   localStorage.removeItem(PLAN);
+  localStorage.removeItem(RUNS);
   if (location.hash && location.hash !== '#privacy') location.hash = '';
-  update({ phase: 'signed-out', plan: null, told });
+  update({ phase: 'signed-out', plan: null, runs: NO_RUNS, told });
 }
 
 // One at a time, so a plan read before a tick was sent can't overwrite it.
@@ -157,6 +187,7 @@ export async function open() {
   if (!(await isSignedIn())) return leave('');
   if (!(await loadPlan())) return;
   if (Date.now() - (saved?.sync.lastSuccess ?? 0) > STALE) await refresh(false);
+  else if (Date.now() - state.runs.checkedAt > STALE) await refreshRuns();
 }
 
 const RESULTS: Record<string, string> = {
@@ -173,11 +204,133 @@ export async function refresh(byHand = true) {
   const res = await api('POST', 'refresh');
   const result = res?.ok ? ((await res.json()) as { result: string }).result : null;
   if (res?.ok) await loadPlan();
+  await refreshRuns();
   update({ refreshing: false });
   if (!byHand || state.phase !== 'ready') return;
   if (!res) notify('You’re offline');
   else if (result === 'synced') notify(newest() > before ? 'Your coach changed the plan' : 'No changes');
   else notify(RESULTS[result ?? ''] ?? 'Sub-x didn’t answer. Your saved plan is still here.');
+}
+
+const HALF_YEAR = 183;
+const YEAR = 365;
+/** Never asks for anything older. */
+const FIRST_DAY = '2010-01-01';
+/** Runs can reach sub-x late, or be renamed or deleted, so the last days are asked for again. */
+const AGAIN = 14;
+
+const zoneOf = (plan: Plan) => plan.settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Returns whether there was room for them. */
+function saveRuns(change: Partial<SavedRuns>): boolean {
+  const next = { ...state.runs, ...change };
+  try {
+    write(RUNS, next);
+  } catch {
+    notify('This device has no room for more runs');
+    return false;
+  }
+  update({ runs: next });
+  return true;
+}
+
+/** Asks for the days from `from` until before `to`. Returns what went wrong, or an empty string. */
+async function askForRuns(from: string, to: string, change: (merged: Run[]) => Partial<SavedRuns>): Promise<string> {
+  const account = mine;
+  const res = await api('GET', `runs?from=${from}&to=${to}`);
+  // Signed out meanwhile. Nothing may be saved for whoever comes next.
+  if (!saved || mine !== account || state.phase !== 'ready') return 'stopped';
+  if (!res) return 'offline';
+  const { result, runs } = res.ok ? ((await res.json()) as { result: string; runs: Run[] }) : { result: 'failed', runs: [] };
+  if (!saved || mine !== account) return 'stopped';
+  if (result !== 'ok') return result;
+  const merged = mergeRuns(state.runs.runs, runs, from, to, zoneOf(saved));
+  return saveRuns({ runs: merged, ...change(merged) }) ? '' : 'stopped';
+}
+
+const RUN_PROBLEMS: Record<string, string> = {
+  offline: 'You’re offline. Continue when you’re connected.',
+  login: RESULTS.login!,
+  'bot-check': `${RESULTS['bot-check']}. Continue in about an hour.`,
+  malformed: 'Sub-x sent runs in a form this app doesn’t know',
+  'several-runners': 'This sub-x account belongs to several runners, so their runs can’t be shown',
+};
+
+const days = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+const tomorrow = () => addDays(localDate(new Date(), zoneOf(saved!)), 1);
+
+/** Looks for new runs, if the runner has loaded theirs and is showing them. */
+async function refreshRuns(wanted = state.show !== 'plan') {
+  const { checkedTo, loadedFrom } = state.runs;
+  if (!saved || !checkedTo || !loadedFrom || !wanted || state.loadingRuns || state.phase !== 'ready') return;
+  const end = tomorrow();
+  let from = addDays(checkedTo, -AGAIN);
+  if (from < loadedFrom) from = loadedFrom;
+  update({ loadingRuns: from });
+  // Usually once. More only after months away.
+  while (from < end) {
+    const next = days(from, end) > HALF_YEAR ? addDays(from, HALF_YEAR) : end;
+    if (await askForRuns(from, next, () => ({ checkedTo: addDays(next, -1), checkedAt: Date.now() }))) break;
+    from = next;
+  }
+  update({ loadingRuns: null });
+}
+
+/** Loads everything sub-x has, newest first. Continues where an earlier attempt stopped. */
+export async function loadAllRuns() {
+  if (state.loadingRuns || !saved) return;
+  await refreshRuns(true);
+  let problem = '';
+  while (!state.runs.complete && !problem && saved) {
+    const end = tomorrow();
+    const to = state.runs.loadedFrom ?? end;
+    const from = [addDays(to, -HALF_YEAR), FIRST_DAY].sort().at(-1)!;
+    update({ loadingRuns: from });
+    problem = await askForRuns(from, to, (merged) => ({
+      loadedFrom: from,
+      ...(state.runs.checkedTo ? {} : { checkedTo: addDays(end, -1), checkedAt: Date.now() }),
+      // A year without runs means there are no earlier ones.
+      complete: from === FIRST_DAY || (days(from, end) >= YEAR && !merged.some((r) => r.start < Date.parse(addDays(from, YEAR)) / 1000)),
+    }));
+  }
+  update({ loadingRuns: null });
+  if (problem === 'stopped' || !saved) return;
+  if (problem) return notify(RUN_PROBLEMS[problem] ?? 'Sub-x didn’t answer. What was loaded is saved. Try again.');
+  notify(state.runs.runs.length ? `${state.runs.runs.length} runs loaded` : 'Sub-x has no runs for you');
+}
+
+/** For the performance screen, which shows runs whatever the calendar shows. */
+export function checkRuns() {
+  if (Date.now() - state.runs.checkedAt > STALE) void refreshRuns(true);
+}
+
+export function setShow(show: Show) {
+  write(SHOW, show);
+  update({ show });
+  if (Date.now() - state.runs.checkedAt > STALE) void refreshRuns();
+}
+
+const FILE_PROBLEMS: Record<FileProblem, string> = {
+  columns: 'This isn’t an activity list from Garmin Connect in English. Set Garmin Connect’s language to English, export it again, and choose that file.',
+  unreadable: 'The dates, distances or times in this file couldn’t be read. Set Garmin Connect’s language to English and export it again.',
+  'no-runs': 'There are no runs in this file.',
+};
+
+/** Reads a file on this device. It is never sent anywhere. */
+export async function importRuns(file: File, unit: 'km' | 'mi'): Promise<{ problem: string } | { done: string }> {
+  if (file.size > 20_000_000) return { problem: FILE_PROBLEMS.columns };
+  const result = readGarminFile(await file.text().catch(() => ''), unit);
+  if ('problem' in result) return { problem: FILE_PROBLEMS[result.problem] };
+  if (!saved) return { problem: '' };
+  const known = new Map(state.runs.imported.map((r) => [r.id, r]));
+  const added = result.runs.filter((r) => !known.has(r.id)).length;
+  for (const r of result.runs) known.set(r.id, r);
+  if (!saveRuns({ imported: [...known.values()].sort((a, b) => a.start - b.start) })) return { problem: 'This device has no room for these runs.' };
+  const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+  return { done: [
+    `${count(added, 'run')} added`, result.runs.length > added && `${result.runs.length - added} already here`,
+    result.others && `${result.others} other activit${result.others === 1 ? 'y' : 'ies'} skipped`, result.unreadable && `${count(result.unreadable, 'run')} couldn’t be read`,
+  ].filter(Boolean).join(', ') };
 }
 
 const GARMIN: Record<string, string> = {
@@ -279,6 +432,8 @@ export async function enter(email: string, password: string): Promise<string> {
       if (previous !== account) {
         saved = null;
         localStorage.removeItem(PLAN);
+        localStorage.removeItem(RUNS);
+        update({ runs: NO_RUNS });
         dropQueue();
       }
       setAccount(account);
@@ -311,7 +466,10 @@ export async function deleteData() {
 
 export function start() {
   void open();
-  addEventListener('storage', replaced);
+  addEventListener('storage', (e) => {
+    // Another tab loaded or imported runs. Without them, this tab would later save over them.
+    if (!replaced() && e.key === RUNS) update({ runs: read(RUNS, NO_RUNS) });
+  });
   addEventListener('online', () => void open());
   addEventListener('offline', () => update({ offline: true }));
   document.addEventListener('visibilitychange', () => {

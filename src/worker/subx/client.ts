@@ -1,6 +1,6 @@
 import { classifyAccess } from './access.ts';
 
-export type ErrorKind = 'login' | 'bot-check' | 'unavailable' | 'malformed';
+export type ErrorKind = 'login' | 'bot-check' | 'unavailable' | 'malformed' | 'several-runners';
 
 /** Messages never include the login, the token or a response body. */
 export class SubxError extends Error {
@@ -80,12 +80,17 @@ export async function postGarminSync(fetcher: typeof fetch, token: string, recor
   return body?.success === false ? 'failed' : 'unknown';
 }
 
-export async function getWorkouts(fetcher: typeof fetch, token: string, from: Date, to: Date): Promise<unknown> {
+async function getRange(path: string, fetcher: typeof fetch, token: string, from: Date, to: Date): Promise<unknown> {
   const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
-  const res = await request(fetcher, `${API}/workout/getWorkouts?${query}`, {
+  const res = await request(fetcher, `${API}/${path}?${query}`, {
     headers: { authorization: `Bearer ${token}` },
   });
   if (res.status === 401) throw new SubxError('login', 'sub-x rejected the login');
   if (!res.ok) throw new SubxError('unavailable', `sub-x answered ${res.status}`);
   return readJson(res);
 }
+
+type GetRange = (fetcher: typeof fetch, token: string, from: Date, to: Date) => Promise<unknown>;
+export const getWorkouts: GetRange = (...args) => getRange('workout/getWorkouts', ...args);
+/** Everything Garmin sent to sub-x, of any kind. */
+export const getActivities: GetRange = (...args) => getRange('activity/getSummaries', ...args);

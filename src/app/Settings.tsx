@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Plan } from '../shared/api.ts';
 import { AlertSettings } from './AlertSettings.tsx';
 import { AccountSettings } from './AccountSettings.tsx';
 import { CalendarSettings } from './CalendarSettings.tsx';
+import { HeartSettings } from './HeartSettings.tsx';
 import { IconButton } from './parts.tsx';
+import { RunSettings } from './RunSettings.tsx';
 import { saveSettings } from './store.ts';
 import { TrainingSettings } from './TrainingSettings.tsx';
 import { getPalette, getTheme, type Palette, PALETTES, setPalette, setTheme, type Theme } from './theme.ts';
@@ -24,18 +26,21 @@ function zonesByRegion(current: string): [string, { zone: string; label: string 
   return [...regions];
 }
 
-export function Settings({ plan, onBack, onPrivacy }: { plan: Plan; onBack: () => void; onPrivacy: () => void }) {
+export function Settings({ plan, section, onBack, onPrivacy }: { plan: Plan; /** Where to start. */ section?: string; onBack: () => void; onPrivacy: () => void }) {
   const [theme, choose] = useState(getTheme);
   const [palette, choosePalette] = useState(getPalette);
   const zone = plan.settings.timeZone ?? DEVICE_ZONE;
   const regions = useMemo(() => zonesByRegion(zone), [zone]);
   const saveZone = (timeZone: string) => void saveSettings({ timeZone }, 'Time zone saved');
+  useEffect(() => { if (section) document.getElementById(section)?.scrollIntoView(); }, [section]);
   const installed = matchMedia('(display-mode: standalone)').matches;
   return (
     <main className="settings">
       <div className="bar"><IconButton icon="prev" label="Back to week" onClick={onBack} /><h1>Settings</h1></div>
       <AlertSettings plan={plan} />
       <TrainingSettings plan={plan} />
+      <HeartSettings plan={plan} />
+      <RunSettings />
       <h2 className="group">Display</h2>
       <div className="field">
         <label htmlFor="theme">Appearance</label>

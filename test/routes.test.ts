@@ -125,7 +125,7 @@ it('saves settings', async () => {
   expect((await call('PUT', '/api/settings', { body: { checks: '2' } })).status).toBe(400);
   expect((await call('PUT', '/api/settings', { body: { weekStart: 9 } })).status).toBe(400);
   expect((await call('PUT', '/api/settings', { body: { timeZone: 'Mars/Base' } })).status).toBe(400);
-  expect((await plan()).settings).toEqual({ weekStart: 1, timeZone: 'Europe/Paris', checks: 'h', thresholdPace: null, loadOff: false });
+  expect((await plan()).settings).toEqual({ weekStart: 1, timeZone: 'Europe/Paris', checks: 'h', thresholdPace: null, loadOff: false, restingHeartRate: null, maxHeartRate: null });
 });
 
 it('saves, keeps and clears the threshold pace', async () => {
@@ -135,6 +135,57 @@ it('saves, keeps and clears the threshold pace', async () => {
   for (const thresholdPace of [0, 119, 901, 270.5, '270', true]) expect(await put({ thresholdPace })).toBe(400);
   expect([await put({ weekStart: 1 }), await saved()]).toEqual([200, 270]);
   expect([await put({ thresholdPace: null }), await saved()]).toEqual([200, null]);
+});
+
+it('saves, keeps and clears the heart rates together', async () => {
+  const put = async (body: unknown) => (await call('PUT', '/api/settings', { body })).status;
+  const saved = async () => { const { restingHeartRate, maxHeartRate } = (await plan()).settings; return [restingHeartRate, maxHeartRate]; };
+  expect([await put({ restingHeartRate: 50, maxHeartRate: 185 }), await saved()]).toEqual([200, [50, 185]]);
+  for (const bad of [{ restingHeartRate: 50 }, { maxHeartRate: null }, { restingHeartRate: null, maxHeartRate: 185 }, { restingHeartRate: 10, maxHeartRate: 185 }, { restingHeartRate: '50', maxHeartRate: 185 }]) expect(await put(bad)).toBe(400);
+  expect([await put({ weekStart: 1 }), await saved()]).toEqual([200, [50, 185]]);
+  expect([await put({ restingHeartRate: null, maxHeartRate: null }), await saved()]).toEqual([200, [null, null]]);
+});
+
+describe('runs', () => {
+  const get = (query: string) => call('GET', `/api/runs?${query}`);
+  const range = 'from=2026-06-01&to=2026-12-01';
+  const answer = (make: () => Response) => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => make());
+  it('passes runs through and stores nothing', async () => {
+    const seen = answer(() => Response.json({ success: true, value: [
+      { _id: 'a', runnerId: 'r', activityName: 'Morning', activityType: 'RUNNING', startTimeInSeconds: 1_790_000_000, startTimeOffsetInSeconds: 7200, distanceInMeters: 5000, durationInSeconds: 1500, averageHeartRateInBeatsPerMinute: 150 },
+      { _id: 'w', runnerId: 'r', activityName: 'Walk', activityType: 'WALKING', startTimeInSeconds: 1_790_000_000 },
+    ] }));
+    try {
+      const before = await plan();
+      expect(await (await get(range)).json()).toEqual({ result: 'ok', runs: [{ id: 'a', name: 'Morning', start: 1_790_000_000, offset: 7200, meters: 5000, seconds: 1500, heartRate: 150 }] });
+      const url = new URL(String(seen.mock.calls[0]![0]));
+      expect(url.pathname).toBe('/activity/getSummaries');
+      // A day more on each side, so time zones can't cut off an edge.
+      expect([url.searchParams.get('from'), url.searchParams.get('to')]).toEqual(['2026-05-31T00:00:00.000Z', '2026-12-02T00:00:00.000Z']);
+      expect(await plan()).toEqual(before);
+    } finally { seen.mockRestore(); }
+  });
+  it('rejects a missing, reversed or long range', async () => {
+    for (const q of ['', 'from=2026-06-01', 'from=x&to=y', 'from=2026-06-01&to=2026-06-01', 'from=2026-06-02&to=2026-06-01', 'from=2025-01-01&to=2026-01-01']) expect((await get(q)).status, q).toBe(400);
+  });
+  it.each([
+    [() => Response.json({}, { status: 401 }), 'login'], [() => Response.json({}, { status: 503 }), 'unavailable'], [() => new Response('<html>'), 'malformed'],
+    [() => Response.json({ success: true, value: [{ _id: 'a', runnerId: '1' }, { _id: 'b', runnerId: '2' }] }), 'several-runners'],
+  ])('says what went wrong %#', async (make, result) => {
+    const seen = answer(make);
+    try { expect(await (await get(range)).json()).toEqual({ result, runs: [] }); } finally { seen.mockRestore(); }
+  });
+  it('leaves sub-x alone after a bot check', async () => {
+    const seen = answer(() => new Response('', { status: 403, headers: { 'cf-mitigated': 'challenge' } }));
+    try {
+      env.pause = vi.fn(async () => {});
+      expect(await (await get(range)).json()).toEqual({ result: 'bot-check', runs: [] });
+      expect(env.pause).toHaveBeenCalledTimes(1);
+      env.paused = async () => true;
+      expect(await (await get(range)).json()).toEqual({ result: 'bot-check', runs: [] });
+      expect(seen).toHaveBeenCalledTimes(1);
+    } finally { seen.mockRestore(); }
+  });
 });
 
 it('turns load off and on without losing the threshold pace', async () => {

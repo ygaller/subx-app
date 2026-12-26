@@ -1,5 +1,5 @@
 import { IconButton } from './parts.tsx';
-import { type AppState, refresh } from './store.ts';
+import { type AppState, refresh, setShow, type Show } from './store.ts';
 import { ago } from './time.ts';
 
 function Banner({ state, now }: { state: AppState; now: number }) {
@@ -12,10 +12,12 @@ function Banner({ state, now }: { state: AppState; now: number }) {
   return null;
 }
 
+const SHOWS: [Show, string][] = [['plan', 'Coach'], ['garmin', 'Garmin'], ['both', 'Both']];
+
 /** Shared by the week and the month. Without `onPrev` or `onNext` there is nothing more in that direction. */
-export function Header({ state, now, title, count, totals, unit, view, onPrev, onNext, onCurrent, onView, onRaces, onSettings }: {
+export function Header({ state, now, title, count, totals, unit, view, onPrev, onNext, onCurrent, onView, onRaces, onPerformance, onSettings }: {
   state: AppState; now: number; title: string; count: string; totals?: string; unit: 'week' | 'month'; view: 'week' | 'month';
-  onPrev?: () => void; onNext?: () => void; onCurrent?: () => void; onView: () => void; onRaces: () => void; onSettings: () => void;
+  onPrev?: () => void; onNext?: () => void; onCurrent?: () => void; onView: () => void; onRaces: () => void; onPerformance: () => void; onSettings: () => void;
 }) {
   const { lastSuccess } = state.plan!.sync;
   const go = (to: 'week' | 'month') => () => { if (to !== view) onView(); };
@@ -42,9 +44,15 @@ export function Header({ state, now, title, count, totals, unit, view, onPrev, o
             <IconButton icon="settings" label="Settings" onClick={onSettings} />
           </span>
         </div>
+        <div className="switch shows" role="group" aria-label="Show">
+          {SHOWS.map(([show, name]) => <button key={show} aria-pressed={state.show === show} onClick={() => setShow(show)}>{name}</button>)}
+        </div>
         <div className="foot">
           <p className="updated">{state.refreshing ? 'Checking sub-x…' : lastSuccess ? `Updated ${ago(lastSuccess, now)}` : 'Not updated yet'}</p>
-          <button className="plain text" onClick={onRaces}>Races</button>
+          <span className="nav">
+            <button className="plain text" onClick={onPerformance}>Performance</button>
+            <button className="plain text" onClick={onRaces}>Races</button>
+          </span>
         </div>
       </header>
       <Banner state={state} now={now} />

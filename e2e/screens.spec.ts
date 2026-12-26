@@ -1,36 +1,12 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { Plan } from '../src/shared/api.ts';
 import { addDays, localDate } from '../src/shared/dates.ts';
+import { picture, problems, show } from './show.ts';
 import { plan, primaryDate, raced, raceList, sunday, TIME_ZONE } from './plan.ts';
-
-let problems: string[];
-
-async function show(page: Page, { data = plan, theme = 'dark', path = '/' }: { data?: Plan; theme?: string; path?: string } = {}) {
-  problems = [];
-  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
-  page.on('pageerror', (e) => problems.push(e.message));
-  await page.addInitScript((t) => localStorage.setItem('theme', t), theme);
-  // Signed in already. What Google and the server answer is invented.
-  await page.route('https://securetoken.googleapis.com/**', (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { id_token: 'x', refresh_token: 'y', expires_in: '3600' } }));
-  await page.goto('/manifest.webmanifest');
-  await page.evaluate(() => new Promise<void>((done) => {
-    const open = indexedDB.open('session', 1);
-    open.onupgradeneeded = () => open.result.createObjectStore('session').put({ key: 'k', refresh: 'r', account: 'a' }, 'current');
-    open.onsuccess = () => { open.result.close(); done(); };
-  }));
-  await page.route('**/api/plan', (r) => r.fulfill({ json: data }));
-  await page.route(/\/api\/(state|seen|settings)$/, (r) => r.fulfill({ json: { ok: true } }));
-  await page.route('**/api/refresh', (r) => r.fulfill({ json: { result: 'synced' } }));
-  await page.goto(path);
-  await page.locator('.panes, .settings, .month').first().waitFor();
-  await page.evaluate(() => document.fonts.ready);
-}
-const picture = (page: Page, name: string) =>
-  page.screenshot({ path: `test-results/pictures/${test.info().project.name}-${name}.png`, fullPage: test.info().project.name === 'phone' });
 
 test.afterEach(async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'sideways scrolling').toBeLessThanOrEqual(0);
-  expect(problems).toEqual([]);
+  expect(problems()).toEqual([]);
 });
 
 for (const theme of ['dark', 'light']) {
@@ -127,7 +103,7 @@ test('threshold pace and load', async ({ page }) => {
   await expect(field).toHaveValue('4:30');
   await field.fill('4:75');
   await field.press('Enter');
-  await expect(page.locator('.field .error')).toContainText('such as 4:30');
+  await expect(page.locator('#threshold-problem')).toContainText('such as 4:30');
   expect(current.settings.thresholdPace).toBe(270);
   await picture(page, 'threshold-problem');
   await field.fill('5:00');
@@ -158,7 +134,7 @@ test('threshold pace and load', async ({ page }) => {
   expect(current.settings).toMatchObject({ thresholdPace: null, loadOff: true });
   await expect(off).toBeChecked();
   await expect(field).toBeDisabled();
-  await expect(page.locator('.field .error')).toBeEmpty();
+  await expect(page.locator('#threshold-problem')).toBeEmpty();
   await picture(page, 'load-off');
   await page.goto('/#');
   await expect(totals).toHaveText(/^About \d+ km$/);
@@ -617,7 +593,8 @@ test('a plan saved before races existed still opens', async ({ page }) => {
   await expect(page.locator('.week')).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('You’re offline');
   // Being offline is the point here. Anything else is still a problem.
-  problems = problems.filter((p) => !p.includes('net::ERR_FAILED'));
+  expect(problems().filter((p) => !p.includes('net::ERR_FAILED'))).toEqual([]);
+  problems().length = 0;
 });
 
 test('long race names wrap', async ({ page }) => {

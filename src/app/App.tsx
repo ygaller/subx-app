@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { localDate, monthStart, weekStart } from '../shared/dates.ts';
+import { combineRuns, placeRuns } from '../shared/runs.ts';
 import { Month } from './Month.tsx';
+import { Performance } from './Performance.tsx';
 import { Races } from './Races.tsx';
 import { Settings } from './Settings.tsx';
 import { Privacy } from './Privacy.tsx';
 import { SignIn } from './SignIn.tsx';
-import { getState, open, subscribe } from './store.ts';
+import { type AppState, getState, open, setShow, subscribe } from './store.ts';
 import { inWeek, Week } from './Week.tsx';
 import { Workout } from './Workout.tsx';
 
@@ -54,9 +56,11 @@ export function App() {
   const [from, setFrom] = useState<'week' | 'month'>('week');
   const listScroll = useRef(0);
   const showDetail = route.startsWith('workout/');
+  const zone = plan?.settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const runs = useMemo(() => combineRuns(placeRuns(state.runs.runs, zone), placeRuns(state.runs.imported, zone)), [state.runs, zone]);
 
   useLayoutEffect(() => {
-    if (!isWide) scrollTo(0, showDetail || ['settings', 'privacy', 'races'].includes(route) ? 0 : listScroll.current);
+    if (!isWide) scrollTo(0, showDetail || /^(settings|privacy|races|performance)/.test(route) ? 0 : listScroll.current);
   }, [route, showDetail, isWide]);
 
   // Notifications link to a week. Show it, then behave like the normal home screen.
@@ -64,15 +68,21 @@ export function App() {
     const linked = /^week\/(\d{4}-\d{2}-\d{2})$/.exec(route)?.[1];
     if (!linked) return;
     setWeek(linked);
+    // Links come from notifications about the plan, which must then be visible.
+    if (getState().show === 'garmin') setShow('both');
     replace('');
   }, [route]);
 
   // A link to a workout must win over the week that was open before.
   useEffect(() => {
     const linked = showDetail && plan?.workouts.find((w) => w.key === route.slice('workout/'.length));
-    if (linked) setWeek(linked.date);
-  }, [route, showDetail]);
+    if (!linked) return;
+    setWeek(linked.date);
+    if (getState().show === 'garmin') setShow('both');
+  }, [route, showDetail, Boolean(plan)]);
 
+  // Without the coach's plan there is no workout to have open. A link to one has just changed the switch above.
+  useEffect(() => { if (getState().show === 'garmin' && getState().plan && readHash().startsWith('workout/')) replace(''); }, [state.show]);
 
   if (route === 'privacy') return <Privacy onBack={back} />;
   if (phase === 'signed-out') return <SignIn told={state.told} />;
@@ -83,16 +93,29 @@ export function App() {
   }
 
   const notice = <div className="notice" role="status">{state.notice}</div>;
-  if (route === 'settings') return <><Settings plan={plan} onBack={back} onPrivacy={() => go('privacy')} />{notice}</>;
+  if (route.startsWith('settings')) return <><Settings plan={plan} section={route.split('/')[1]} onBack={back} onPrivacy={() => go('privacy')} />{notice}</>;
 
-  const today = localDate(new Date(now), plan.settings.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const today = localDate(new Date(now), zone);
   if (route === 'races') return <><Races plan={plan} today={today} onBack={back} />{notice}</>;
+  const openSection = (section: string) => () => go(`settings/${section}`);
+  if (route === 'performance') {
+    return (
+      <>
+        <Performance state={state} runs={runs} today={today} onBack={back} onHeart={openSection('heart')} onImport={openSection('import')}
+          onWeek={(date) => { setWeek(date); if (state.show === 'plan') setShow('both'); listScroll.current = 0; go(''); }} />
+        {notice}
+      </>
+    );
+  }
+  // What the switch hides is left out here, so the screens below needn't know about it.
+  const visible: AppState = state.show === 'garmin' ? { ...state, plan: { ...plan, workouts: [], removed: [] } } : state;
+  const calendar = { state: visible, runs: state.show === 'plan' ? [] : runs, onPerformance: () => { listScroll.current = scrollY; go('performance'); }, onImport: openSection('import') };
   const settings = () => { listScroll.current = scrollY; go('settings'); };
   const races = () => { listScroll.current = scrollY; go('races'); };
   if (route === 'month') {
     return (
       <>
-        <Month state={state} month={month ?? monthStart(today)} today={today} now={now} selected={day} onRaces={races} onSettings={settings}
+        <Month {...calendar} month={month ?? monthStart(today)} today={today} now={now} selected={day} onRaces={races} onSettings={settings}
           onMonth={(m) => { setMonth(m); setDay(null); }} onSelect={setDay}
           onOpen={(w) => { listScroll.current = scrollY; setWeek(w.date); setFrom('month'); go(`workout/${w.key}`); }}
           onWeek={() => { listScroll.current = 0; setFrom('week'); go(''); }} />
@@ -102,7 +125,7 @@ export function App() {
   }
   const opened = showDetail ? plan.workouts.find((w) => w.key === route.slice('workout/'.length)) : undefined;
   const first = week ? weekStart(week, plan.settings.weekStart) : weekStart(opened?.date ?? today, plan.settings.weekStart);
-  const workouts = inWeek(plan, first);
+  const workouts = inWeek(visible.plan!, first);
   const shown = (opened && workouts.includes(opened) ? opened : undefined) ?? workouts.find((w) => !w.done) ?? workouts[0];
 
   const openWorkout = (key: string) => {
@@ -111,9 +134,9 @@ export function App() {
     if (isWide) replace(`workout/${key}`); else go(`workout/${key}`);
   };
   return (
-    <div className={`panes ${opened ? 'show-detail' : ''}`}>
+    <div className={`panes ${opened ? 'show-detail' : ''} ${state.show === 'garmin' ? 'solo' : ''}`}>
       <main className="pane-list">
-        <Week state={state} first={first} today={today} now={now} selected={isWide ? shown?.key : undefined} onWeek={setWeek} onOpen={openWorkout} onMonth={() => { listScroll.current = 0; go('month'); }} onRaces={races} onSettings={settings} />
+        <Week {...calendar} first={first} today={today} now={now} selected={isWide ? shown?.key : undefined} onWeek={setWeek} onOpen={openWorkout} onMonth={() => { listScroll.current = 0; go('month'); }} onRaces={races} onSettings={settings} />
       </main>
       <section className="pane-detail" aria-label="Workout">
         {shown && <Workout key={shown.key} w={shown} plan={plan} now={now} from={from} offline={state.offline} sending={state.sending} onBack={back} />}

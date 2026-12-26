@@ -75,4 +75,7 @@ ALTER TABLE settings ADD COLUMN threshold_pace INTEGER;
 ALTER TABLE settings ADD COLUMN load_off INTEGER NOT NULL DEFAULT 0;
 `, `
 DROP INDEX races_primary;
+`, `
+ALTER TABLE settings ADD COLUMN resting_heart_rate INTEGER;
+ALTER TABLE settings ADD COLUMN max_heart_rate INTEGER;
 `];

@@ -2,9 +2,11 @@ import { Hono, type Context } from 'hono';
 import type { Plan, PlanWorkout, Race, RaceList, Snapshot } from '../shared/api.ts';
 import { addDays, isDate, localDate, utcDate, weekStart } from '../shared/dates.ts';
 import { isThresholdPace } from '../shared/load.ts';
+import { areHeartRates } from '../shared/performance.ts';
 import type { WorkoutContent } from '../shared/plan.ts';
 import { type Checks, isChecks } from '../shared/schedule.ts';
 import { buildCalendar, calendarToken, isCalendarToken } from './calendar.ts';
+import { loadRuns, MAX_RUN_DAYS } from './runs.ts';
 import { sendToGarmin, sentJson } from './garmin.ts';
 import { isPushAddress } from './push.ts';
 import { syncPlan, type SyncEnv } from './sync.ts';
@@ -113,6 +115,16 @@ app.post('/api/garmin', async (c) => {
   return c.json({ result: await send });
 });
 
+// Runs pass through to the device. Nothing about them is stored or logged here.
+app.get('/api/runs', async (c) => {
+  const { from, to } = c.req.query();
+  if (!isDate(from) || !isDate(to) || from >= to || addDays(from, MAX_RUN_DAYS) < to) return c.json({ error: 'invalid' }, 400);
+  if (await c.env.paused()) return c.json({ result: 'bot-check', runs: [] });
+  const answer = await loadRuns(c.env.token, from, to);
+  await pauseOnBotCheck(c.env, Promise.resolve(answer.result));
+  return c.json(answer);
+});
+
 app.post('/api/calendar', async (c) => {
   const { token, previous } = await calendarToken(c.env.DB, (await readBody(c)).replace === true);
   await c.env.listCalendar(token, previous);
@@ -170,13 +182,15 @@ app.post('/api/seen', async (c) => {
 });
 
 app.put('/api/settings', async (c) => {
-  const { weekStart: day, timeZone, checks, thresholdPace: pace, loadOff } = await readBody(c);
+  const { weekStart: day, timeZone, checks, thresholdPace: pace, loadOff, restingHeartRate: resting, maxHeartRate: max } = await readBody(c);
   if ((checks !== undefined && !isChecks(checks)) || (day !== undefined && ![0, 1, 6].includes(day as number)) || (timeZone !== undefined && !isTimeZone(timeZone))) return c.json({ error: 'invalid' }, 400);
   if (pace !== undefined && pace !== null && !isThresholdPace(pace)) return c.json({ error: 'invalid' }, 400);
   if (loadOff !== undefined && typeof loadOff !== 'boolean') return c.json({ error: 'invalid' }, 400);
-  // Null clears the threshold pace. Leaving it out keeps it.
-  await c.env.DB.prepare('UPDATE settings SET week_start = COALESCE(?, week_start), time_zone = COALESCE(?, time_zone), checks = COALESCE(?, checks), threshold_pace = CASE WHEN ? THEN ? ELSE threshold_pace END, load_off = COALESCE(?, load_off)')
-    .bind((day as number | undefined) ?? null, timeZone ?? null, checks ?? null, Number(pace !== undefined), pace ?? null, loadOff === undefined ? null : Number(loadOff)).run();
+  const rates = resting !== undefined || max !== undefined;
+  if (rates && !areHeartRates(resting, max)) return c.json({ error: 'invalid' }, 400);
+  // Null clears the threshold pace and the heart rates. Leaving them out keeps them.
+  await c.env.DB.prepare('UPDATE settings SET week_start = COALESCE(?, week_start), time_zone = COALESCE(?, time_zone), checks = COALESCE(?, checks), threshold_pace = CASE WHEN ? THEN ? ELSE threshold_pace END, load_off = COALESCE(?, load_off), resting_heart_rate = CASE WHEN ? THEN ? ELSE resting_heart_rate END, max_heart_rate = CASE WHEN ? THEN ? ELSE max_heart_rate END')
+    .bind((day as number | undefined) ?? null, timeZone ?? null, checks ?? null, Number(pace !== undefined), pace ?? null, loadOff === undefined ? null : Number(loadOff), Number(rates), resting ?? null, Number(rates), max ?? null).run();
   await c.env.reschedule();
   return c.json({ ok: true });
 });
@@ -246,7 +260,7 @@ app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404));
 
 interface WorkoutRow { key: string; date: string; content: string; done: number | null; moved_to: string | null; result: 'sent' | 'unknown' | null; sent_at: number | null; sent: string | null }
 interface ChangeRow { key: string; kind: string; before: string | null; detected_at: number }
-interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null; checks: Checks; threshold_pace: number | null; load_off: number }
+interface StateRow { last_success: number | null; error: string | null; error_since: number | null; time_zone: string | null; week_start: number; tracked_from: string | null; checks: Checks; threshold_pace: number | null; load_off: number; resting_heart_rate: number | null; max_heart_rate: number | null }
 
 interface RaceRow extends Omit<Race, 'primary'> { is_primary: number }
 
@@ -257,7 +271,7 @@ export async function readPlan(DB: D1Database): Promise<Plan> {
       FROM workouts w LEFT JOIN user_state u USING (key) LEFT JOIN garmin_sends g USING (key)
       WHERE w.removed = 0 AND w.date >= ? ORDER BY w.date`).bind(since),
     DB.prepare('SELECT key, kind, before, detected_at FROM changes WHERE seen_at IS NULL ORDER BY id'),
-    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from, checks, threshold_pace, load_off FROM sync_state JOIN settings USING (id)'),
+    DB.prepare('SELECT last_success, error, error_since, time_zone, week_start, tracked_from, checks, threshold_pace, load_off, resting_heart_rate, max_heart_rate FROM sync_state JOIN settings USING (id)'),
     DB.prepare('SELECT id, name, date, distance, url, is_primary FROM races ORDER BY date, name'),
   ]) as [D1Result<WorkoutRow>, D1Result<ChangeRow>, D1Result<StateRow>, D1Result<RaceRow>];
 
@@ -294,7 +308,7 @@ export async function readPlan(DB: D1Database): Promise<Plan> {
     races: races.results.map(({ is_primary, ...r }) => ({ ...r, primary: is_primary === 1 })),
     trackedFrom: s.tracked_from,
     sync: { lastSuccess: s.last_success, error: s.error, errorSince: s.error_since },
-    settings: { timeZone: s.time_zone, weekStart: s.week_start, checks: s.checks, thresholdPace: s.threshold_pace, loadOff: s.load_off === 1 },
+    settings: { timeZone: s.time_zone, weekStart: s.week_start, checks: s.checks, thresholdPace: s.threshold_pace, loadOff: s.load_off === 1, restingHeartRate: s.resting_heart_rate, maxHeartRate: s.max_heart_rate },
   };
 }
 
