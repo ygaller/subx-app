@@ -5,7 +5,7 @@ import { afterCheck, afterFailure, type Memory } from '../src/app/check.ts';
 const NOW = Date.parse('2026-12-24T11:00:00Z');
 const steps = (km: number): PlanWorkout['steps'] => [{ kind: 'step', intensity: 'INTERVAL', duration: { type: 'distance', meters: km * 1000 }, target: { type: 'easy' }, note: '' }];
 const w = (over: Partial<PlanWorkout> = {}): PlanWorkout => ({ key: 'a', date: '2026-12-24', name: 'קל', notes: '', steps: steps(10), done: false, movedTo: null, change: null, garmin: null, ...over });
-const plan = (...workouts: PlanWorkout[]): Plan => ({ workouts, removed: [], races: [], trackedFrom: null, sync: { lastSuccess: NOW, error: null, errorSince: null }, settings: { timeZone: 'Asia/Jerusalem', weekStart: 0, checks: '3', thresholdPace: null, loadOff: false } });
+const plan = (...workouts: PlanWorkout[]): Plan => ({ workouts, removed: [], races: [], trackedFrom: null, sync: { lastSuccess: NOW, error: null, errorSince: null }, settings: { timeZone: 'Asia/Jerusalem', weekStart: 0, checks: '3', thresholdPace: null, loadOff: false, restingHeartRate: null, maxHeartRate: null } });
 const memory = (over: Partial<Memory> = {}): Memory => ({ announced: 100, day: '2026-12-24', checks: '3', timeZone: 'Asia/Jerusalem', ...over });
 const changed = (at: number, key = 'a', from = 5) => w({ key, change: { at, before: { date: '2026-12-24', name: 'קל', notes: '', steps: steps(from) } } });
 const shownFrom = ({ notice }: ReturnType<typeof afterCheck>) => ({ title: notice!.title, body: notice!.body, url: notice!.url, since: notice!.since! });
@@ -50,7 +50,7 @@ it('explains a test that couldn’t check the plan', () => {
 });
 it('takes check times and time zone from the plan', () => {
   const p = plan(w());
-  p.settings = { timeZone: 'Europe/Paris', weekStart: 0, checks: 'h', thresholdPace: null, loadOff: false };
+  p.settings = { timeZone: 'Europe/Paris', weekStart: 0, checks: 'h', thresholdPace: null, loadOff: false, restingHeartRate: null, maxHeartRate: null };
   const { memory: next } = afterCheck(p, memory(), null, NOW);
   expect(next).toMatchObject({ checks: 'h', timeZone: 'Europe/Paris' });
   expect(afterFailure(next, NOW, false)).toMatchObject({ title: 'Couldn’t check your plan at 12:00', body: expect.stringContaining('Next check at 13:00') });

@@ -20,7 +20,7 @@ async function runner(request: APIRequestContext, { ready = true } = {}) {
 }
 const ROUTES: [string, string, unknown?][] = [
   ['GET', '/api/plan'], ['POST', '/api/start', { timeZone: 'Asia/Jerusalem' }], ['POST', '/api/refresh'], ['POST', '/api/state', {}], ['POST', '/api/seen', {}],
-  ['PUT', '/api/settings', {}], ['POST', '/api/garmin', {}], ['POST', '/api/calendar', {}], ['GET', '/api/race-search'], ['PUT', '/api/races/shared-id', {}], ['DELETE', '/api/races/shared-id'], ['GET', '/api/push'], ['POST', '/api/push', {}], ['DELETE', '/api/push', {}], ['POST', '/api/push/test', {}], ['DELETE', '/api/data'], ['GET', '/api/anything'],
+  ['PUT', '/api/settings', {}], ['POST', '/api/garmin', {}], ['POST', '/api/calendar', {}], ['GET', '/api/runs?from=2026-06-01&to=2026-12-01'], ['GET', '/api/race-search'], ['PUT', '/api/races/shared-id', {}], ['DELETE', '/api/races/shared-id'], ['GET', '/api/push'], ['POST', '/api/push', {}], ['DELETE', '/api/push', {}], ['POST', '/api/push/test', {}], ['DELETE', '/api/data'], ['GET', '/api/anything'],
 ];
 
 test('each runner sees and changes only their own data', async ({ request }) => {
@@ -194,6 +194,22 @@ test('new data survives an alarm right after signing in', async ({ request }) =>
   const { path } = (await (await a.call('POST', '/api/calendar', {})).json()) as { path: string };
   await request.get(`/test/alarm?calendar=${path.slice(10, -4)}`);
   expect((await a.call('GET', '/api/plan')).status()).toBe(200);
+});
+
+test('runs go only to their runner, and the server keeps nothing about them', async ({ request }) => {
+  const [a, b] = await Promise.all([runner(request), runner(request)]);
+  const today = new Date().toISOString().slice(0, 10);
+  const from = new Date(Date.now() - 100 * 86_400_000).toISOString().slice(0, 10);
+  const runs = async (r: typeof a, extra = '') => (await r.call('GET', `/api/runs?from=${from}&to=${today}${extra}`)).text();
+  const own = (r: typeof a) => ({ id: `${r.name}-RUNNING`, name: `RUNNING of ${r.name}`, start: expect.any(Number), offset: 7200, meters: 7654, seconds: 2345, heartRate: 143 });
+  const answers = await Promise.all([a, b, a, b].map((r) => runs(r)));
+  [a, b, a, b].forEach((r, i) => expect(JSON.parse(answers[i]!)).toEqual({ result: 'ok', runs: [own(r)] }));
+  expect(await runs(b, `&runner=${a.name}&runnerId=${a.name}`)).not.toContain(a.name);
+
+  const { path } = (await (await a.call('POST', '/api/calendar', {})).json()) as { path: string };
+  const { dump } = (await (await request.get(`/test/dump?calendar=${path.slice(10, -4)}`)).json()) as { dump: string };
+  const kept = dump + (await (await request.get('/test/directory')).text()) + JSON.stringify(await a.plan()) + (await (await request.get(path)).text());
+  for (const part of ['RUNNING', 'WALKING', '7654', '2345', '12.345678']) expect(kept).not.toContain(part);
 });
 
 test('races are private, and deleted with the rest', async ({ request }) => {

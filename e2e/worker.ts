@@ -17,6 +17,12 @@ function planOf(runner: string) {
   return { success: true, value: [w('zones', 2, 'Zones', 8000), w('threshold', 3, 'Threshold', n < 2 ? 4000 : 5000), w('long', 5, 'שבת ארוכה', 16000)] };
 }
 
+/** A run and a walk that name their runner, with details that the app must not pass on or keep. */
+const activitiesOf = (runner: string) => ({ success: true, value: ['RUNNING', 'WALKING'].map((activityType) => ({
+  _id: `${runner}-${activityType}`, runnerId: runner, runnerPhone: 'PHONE-IN-ANSWER', startingLatitudeInDegree: 12.345678, activityName: `${activityType} of ${runner}`, activityType,
+  startTimeInSeconds: Math.floor(Date.now() / 1000) - 86_400, startTimeOffsetInSeconds: 7200, distanceInMeters: 7654, durationInSeconds: 2345, averageHeartRateInBeatsPerMinute: 143,
+})) });
+
 const garminSends: string[] = [];
 const wakes: unknown[] = [];
 const raceRequests: string[] = [];
@@ -39,6 +45,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const token = new Headers(init?.headers).get('authorization')!.slice(7);
   const { sub } = JSON.parse(atob(token.split('.')[1]!.replaceAll('-', '+').replaceAll('_', '/'))) as { sub: string };
   if (url.includes('/workout/getWorkouts')) return Response.json(planOf(sub));
+  if (url.includes('/activity/getSummaries')) return Response.json(activitiesOf(sub));
   if (url.endsWith('/hasGarminOAuth')) return Response.json(true);
   if (url.endsWith('/workout/garminSync')) {
     garminSends.push(`${sub} sent ${(JSON.parse(String(init!.body)) as { _id: string })._id}`);

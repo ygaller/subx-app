@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest';
+import { chooseLabels, clampView, dateMarks, dayOf, limitsOf, nearest, pan, scoreAxis, startView, trend, zoom } from '../src/shared/timeline.ts';
+
+const d = (date: string) => dayOf(date);
+const limits = { from: d('2024-01-01'), to: d('2027-01-01') };
+const span = (v: { from: number; to: number }) => v.to - v.from;
+
+describe('limits', () => {
+  it('reach from the first run or race to today or the last race', () => {
+    const l = limitsOf(['2025-03-01', '2026-01-01'], ['2024-05-05', '2027-02-01'], '2026-12-26');
+    expect(l.from).toBeLessThan(d('2024-05-05'));
+    expect(l.from).toBeGreaterThan(d('2024-04-15'));
+    expect(l.to).toBeGreaterThan(d('2027-02-01'));
+    expect(limitsOf(['2025-03-01'], [], '2026-12-26').to).toBeGreaterThan(d('2026-12-26'));
+  });
+  it('leave room for one run today', () => {
+    expect(span(limitsOf(['2026-12-26'], [], '2026-12-26'))).toBeGreaterThanOrEqual(14);
+  });
+});
+
+describe('zooming and panning', () => {
+  const view = { from: d('2026-01-01'), to: d('2026-07-01') };
+  it('keeps the date under the pointer in place', () => {
+    const at = view.from + span(view) / 4;
+    const z = zoom(view, limits, 0.5, at);
+    expect(span(z)).toBeCloseTo(span(view) / 2);
+    expect((at - z.from) / span(z)).toBeCloseTo(0.25);
+  });
+  it('stops at two weeks and at everything', () => {
+    expect(span(zoom(view, limits, 0.0001))).toBeCloseTo(14);
+    expect(zoom(view, limits, 1e6)).toEqual(limits);
+  });
+  it('pans without changing the zoom, up to the limits', () => {
+    expect(pan(view, limits, -30)).toEqual({ from: view.from - 30, to: view.to - 30 });
+    expect(pan(view, limits, -1e5)).toEqual({ from: limits.from, to: limits.from + span(view) });
+    expect(pan(view, limits, 1e5)).toEqual({ from: limits.to - span(view), to: limits.to });
+  });
+  it('fixes a view after the limits shrink', () => {
+    expect(clampView({ from: limits.from - 500, to: limits.to + 500 }, limits)).toEqual(limits);
+  });
+  it('starts with a length that ends today, or with every run', () => {
+    const l = limitsOf(['2020-03-01'], ['2019-01-01', '2028-01-01'], '2026-12-26');
+    const year = startView(365, l, '2020-03-01', '2026-12-26');
+    expect(span(year)).toBeCloseTo(365);
+    expect(year.to).toBeLessThan(d('2027-01-20'));
+    const all = startView(null, l, '2020-03-01', '2026-12-26');
+    expect(all.from).toBeLessThan(d('2020-03-01'));
+    expect(all.from).toBeGreaterThan(d('2019-06-01'));
+    expect(all.to).toBeGreaterThanOrEqual(d('2026-12-26'));
+  });
+});
+
+describe('dateMarks', () => {
+  const labels = (from: string, to: string, most = 6) => dateMarks({ from: d(from), to: d(to) }, most).map((m) => m.label);
+  it('follow the zoom', () => {
+    expect(labels('2026-12-01', '2026-12-15')).toEqual(['1 Dec', '5 Dec', '9 Dec', '13 Dec']);
+    expect(labels('2026-12-01', '2026-12-30')).toEqual(['1 Dec', '8 Dec', '15 Dec', '22 Dec']);
+    expect(labels('2025-12-15', '2026-04-10')).toEqual(['2026', 'Feb', 'Mar', 'Apr']);
+    expect(labels('2019-06-01', '2026-04-10', 10)).toEqual(['2020', '2021', '2022', '2023', '2024', '2025', '2026']);
+  });
+  it('never crowd, at any zoom', () => {
+    for (let days = 14; days < 9000; days *= 1.3) {
+      const marks = dateMarks({ from: d('2010-02-03'), to: d('2010-02-03') + days }, 6);
+      expect(marks.length, String(days)).toBeGreaterThan(1);
+      expect(marks.length, String(days)).toBeLessThanOrEqual(6);
+    }
+  });
+});
+
+it('fits the score axis to the scores', () => {
+  expect(scoreAxis([41.2, 48.9])).toEqual({ low: 40, high: 50, marks: [40, 42, 44, 46, 48, 50] });
+  const one = scoreAxis([46]);
+  expect(one.low).toBeLessThan(46);
+  expect(one.high).toBeGreaterThan(46);
+  expect(scoreAxis([20, 80]).marks.length).toBeLessThanOrEqual(7);
+});
+
+describe('trend', () => {
+  const p = (day: number, score: number) => ({ day, score });
+  it('is the median of the six weeks up to and including each run', () => {
+    expect(trend([p(0, 40), p(10, 50), p(41, 44), p(42, 60)])).toEqual([[{ day: 41, score: 44 }, { day: 42, score: 50 }]]);
+  });
+  it('breaks where six weeks hold fewer than three runs', () => {
+    expect(trend([p(0, 40), p(1, 40), p(2, 40), p(100, 50), p(101, 50), p(102, 50)]).map((s) => s.map((x) => x.day))).toEqual([[2], [102]]);
+  });
+  it('is the middle of two scores when their number is even, and empty without runs', () => {
+    expect(trend([p(0, 40), p(1, 41), p(2, 45), p(3, 47)]).at(-1)!.at(-1)!.score).toBe(43);
+    expect(trend([])).toEqual([]);
+  });
+});
+
+it('shows race names that fit, primary races first', () => {
+  const at = (x: number, primary = false) => ({ x, width: 80, primary });
+  expect(chooseLabels([at(100), at(150, true), at(300)], 400)).toEqual([null, 110, 260]);
+  // Names stay inside the graph.
+  expect(chooseLabels([at(5), at(398)], 400)).toEqual([0, 320]);
+  expect(chooseLabels([at(-10), at(410)], 400)).toEqual([null, null]);
+});
+
+it('finds the closest thing to a tap', () => {
+  const points = [{ x: 10, y: 10 }, { x: 100, y: 50 }];
+  expect(nearest(points, [60], 95, 60)).toEqual({ kind: 'run', index: 1 });
+  expect(nearest(points, [60], 62, 200)).toEqual({ kind: 'race', index: 0 });
+  // A run close to the finger wins over a race line behind it.
+  expect(nearest(points, [102], 101, 52)).toEqual({ kind: 'run', index: 1 });
+  expect(nearest(points, [60], 300, 50)).toEqual({ kind: 'run', index: 1 });
+  expect(nearest([], [], 1, 1)).toBeNull();
+});

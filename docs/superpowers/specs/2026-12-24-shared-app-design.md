@@ -35,7 +35,8 @@ could be used to sign in to sub-x.
 |---|---|---|
 | Workouts, coach's notes, and changes | The token that keeps them signed in | Password |
 | Ticks, moved days, settings | A copy of the plan for offline use | Email, phone number, sub-x profile |
-| When a workout was sent to the watch | | Runs, heart rate or anything else from Garmin |
+| When a workout was sent to the watch | Garmin runs, if loaded or imported (added 2026-12-26) | |
+| Resting and maximum heart rate the runner enters (added 2026-12-26) | | |
 | Calendar link, notification address if turned on | | |
 
 The runner is known to the server only by a scrambled form of their sub-x account number.
@@ -76,6 +77,7 @@ The last words link to the privacy page. The app key disappears.
   check while the app is closed, because it no longer has a way to sign in as the runner.
 - **Alerts:** the phone checks several times a day, as described below.
 - **Calendar link:** still works, and shows the plan as of the last time the app checked.
+- **Garmin runs in the calendar:** see `2026-12-26-garmin-runs-design.md`.
 - **Matching Garmin runs (planned):** runs are read from sub-x when the workout is opened, shown, and not stored
   on the server. Only the tick is saved. The match is worked out again each time.
 

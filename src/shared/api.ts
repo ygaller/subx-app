@@ -25,6 +25,21 @@ export interface Race {
   primary: boolean;
 }
 
+/** A run recorded by Garmin. Kept on the runner's devices only, never on the server. */
+export interface Run {
+  id: string;
+  name: string;
+  /** Seconds since 1970. */
+  start: number;
+  /** Seconds to add for the local time where it started, if known. */
+  offset: number | null;
+  /** 0 when it wasn't measured. */
+  meters: number;
+  seconds: number;
+  /** Average beats per minute. */
+  heartRate: number | null;
+}
+
 export type RaceSource = 'runpanel' | 'rundida';
 
 /** A race from one of the sites, to add from. */
@@ -50,7 +65,7 @@ export interface Plan {
   /** First day covered by regular checks. Earlier workouts were loaded as history. */
   trackedFrom: string | null;
   sync: { lastSuccess: number | null; error: string | null; errorSince: number | null };
-  settings: { timeZone: string | null; weekStart: number; checks: Checks; /** Seconds per km. */ thresholdPace: number | null; /** The runner doesn't want to see load. */ loadOff: boolean };
+  settings: { timeZone: string | null; weekStart: number; checks: Checks; /** Seconds per km. */ thresholdPace: number | null; /** The runner doesn't want to see load. */ loadOff: boolean; /** Beats per minute, entered by the runner. Both or neither. */ restingHeartRate: number | null; maxHeartRate: number | null };
 }
 
 /** One tick or move. `at` decides which one wins, separately for each field. */

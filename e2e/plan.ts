@@ -1,4 +1,4 @@
-import type { FoundRace, Plan, PlanWorkout, RaceList } from '../src/shared/api.ts';
+import type { FoundRace, Plan, PlanWorkout, RaceList, Run } from '../src/shared/api.ts';
 import { addDays, localDate, weekStart } from '../src/shared/dates.ts';
 import type { Duration, Repeat, Step, Target } from '../src/shared/plan.ts';
 
@@ -37,7 +37,7 @@ export const plan: Plan = {
   races: [],
   sync: { lastSuccess: Date.now() - 120_000, error: null, errorSince: null },
   trackedFrom: addDays(sunday, -7),
-  settings: { timeZone: TIME_ZONE, weekStart: 0, checks: '3', thresholdPace: 270, loadOff: false },
+  settings: { timeZone: TIME_ZONE, weekStart: 0, checks: '3', thresholdPace: 270, loadOff: false, restingHeartRate: 50, maxHeartRate: 185 },
 };
 
 export const primaryDate = addDays(sunday, 9 * 7 + 5);
@@ -62,3 +62,14 @@ export const raceList: RaceList = {
   ],
   updated: { runpanel: Date.now(), rundida: Date.now() },
 };
+
+const DAY = 86_400;
+const morning = (days: number) => Date.parse(`${addDays(sunday, days)}T06:30:00Z`) / 1000;
+/** Local times written as UTC with no difference, on days counted from this week's Sunday. */
+export const run = (id: string, days: number, meters: number, secPerKm: number, heartRate: number | null, over: Partial<Run> = {}): Run =>
+  ({ id, name: `Run ${id}`, start: morning(days), offset: 0, meters, seconds: Math.round((meters / 1000) * secPerKm), heartRate, ...over });
+/** This week: one on the day of an easy run, two on a rest day. Then two years, about every fourth day. */
+export const runs: Run[] = [
+  run('sunday', 0, 8120, 340, 141, { name: 'ריצת בוקר' }), run('rest-one', 2, 12_310, 303, 152, { name: 'Morning run' }), run('rest-two', 2, 3000, 420, null, { start: morning(2) + DAY / 2 }),
+  ...Array.from({ length: 170 }, (_, i) => run(`past-${i}`, -3 - i * 4, 8000 + ((i * 37) % 9) * 1000, 300 + ((i * 53) % 40) + i / 6, 145 + ((i * 29) % 14))),
+];
