@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { Plan } from '../src/shared/api.ts';
 import { addDays, localDate } from '../src/shared/dates.ts';
 import { picture, problems, show } from './show.ts';
-import { plan, primaryDate, raced, raceList, sunday, TIME_ZONE } from './plan.ts';
+import { NOW, plan, primaryDate, raced, raceList, sunday, TIME_ZONE } from './plan.ts';
 
 test.afterEach(async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'sideways scrolling').toBeLessThanOrEqual(0);
@@ -182,7 +182,7 @@ test('a notification opens its week or workout', async ({ page }) => {
 test('send a workout to Garmin', async ({ page }) => {
   await show(page, { path: '/#workout%2Fzone' });
   let sent = 0;
-  const garmin = { result: 'sent' as const, at: Date.now(), changed: false };
+  const garmin = { result: 'sent' as const, at: NOW, changed: false };
   await page.route('**/api/garmin', async (r) => {
     expect(r.request().postDataJSON()).toEqual({ key: 'zone' });
     sent++;
@@ -202,7 +202,7 @@ test('send a workout to Garmin', async ({ page }) => {
 });
 
 test('a workout changed after it was sent asks to be sent again', async ({ page }) => {
-  const garmin = { result: 'sent' as const, at: Date.now() - 86_400_000, changed: true };
+  const garmin = { result: 'sent' as const, at: NOW - 86_400_000, changed: true };
   await show(page, { data: { ...plan, workouts: plan.workouts.map((w) => ({ ...w, garmin })) }, path: '/#workout%2Fthreshold' });
   await expect(page.locator('.pane-detail')).toContainText('Your coach changed this after you sent it');
   await picture(page, 'garmin-changed');
@@ -342,7 +342,7 @@ test('swipe between months', async ({ page, isMobile }) => {
 });
 
 test('rejected login', async ({ page }) => {
-  await show(page, { data: { ...plan, sync: { ...plan.sync, error: 'login', errorSince: Date.now() } } });
+  await show(page, { data: { ...plan, sync: { ...plan.sync, error: 'login', errorSince: NOW } } });
   await expect(page.getByRole('alert')).toContainText('Sub-x didn’t accept your sign-in');
   await picture(page, 'login-problem');
 });
@@ -394,7 +394,7 @@ test('notification settings', async ({ page }) => {
 /** A stand-in that keeps races, like the server. */
 async function keepRaces(page: Page, start: Plan) {
   let races = start.races;
-  const today = localDate(new Date(), TIME_ZONE);
+  const today = localDate(new Date(NOW), TIME_ZONE);
   await page.route('**/api/plan', (r) => r.fulfill({ json: { ...start, races } }));
   await page.route('**/api/race-search', (r) => r.fulfill({ json: raceList }));
   await page.route('**/api/races/*', (r) => {

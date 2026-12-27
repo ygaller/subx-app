@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { Plan, Run } from '../src/shared/api.ts';
 import { addDays, weekStart } from '../src/shared/dates.ts';
-import { plan, raced, run, runs, sunday } from './plan.ts';
+import { NOW, plan, raced, run, runs, sunday } from './plan.ts';
 import { picture, problems, show, touch } from './show.ts';
 
 const dateOf = (r: Run) => new Date((r.start + (r.offset ?? 0)) * 1000).toISOString().slice(0, 10);
@@ -20,7 +20,7 @@ async function serveRuns(page: Page, all = runs, fail: (n: number) => string | n
 }
 /** As if they had been loaded before. */
 const savedRuns = (page: Page, all = runs, over: object = {}) => page.addInitScript((s) => { if (!localStorage.getItem('runs-v1')) localStorage.setItem('runs-v1', s); },
-  JSON.stringify({ runs: all, imported: [], loadedFrom: addDays(sunday, -1200), checkedTo: addDays(sunday, 6), checkedAt: Date.now(), complete: true, ...over }));
+  JSON.stringify({ runs: all, imported: [], loadedFrom: addDays(sunday, -1200), checkedTo: addDays(sunday, 6), checkedAt: NOW, complete: true, ...over }));
 const choose = (page: Page, name: string) => page.getByRole('group', { name: 'Show' }).getByRole('button', { name }).click();
 
 test.afterEach(async ({ page }) => {
@@ -394,7 +394,13 @@ test('stays quick with 5,000 runs', async ({ page }) => {
   await page.getByRole('button', { name: 'All', exact: true }).click();
   expect(await count(page)).toBe(5000);
   await picture(page, 'performance-many');
-  const average = await page.evaluate(async () => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  // The app's own work. Time on the clock also has the painting, which depends on the graphics card and on what else the computer does.
+  const worked = async () => (await cdp.send('Performance.getMetrics')).metrics
+    .filter((m) => ['ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration'].includes(m.name)).reduce((sum, m) => sum + m.value * 1000, 0);
+  const before = await worked();
+  const clock = await page.evaluate(async () => {
     const graph = document.querySelector<HTMLElement>('.graph')!;
     const r = graph.getBoundingClientRect();
     let total = 0;
@@ -406,8 +412,11 @@ test('stays quick with 5,000 runs', async ({ page }) => {
     }
     return total / 20;
   });
-  console.log(`${test.info().project.name}: ${average.toFixed(1)} ms per step with 5,000 runs`);
-  expect(average).toBeLessThan(120);
+  const average = (await worked() - before) / 20;
+  console.log(`${test.info().project.name}: ${average.toFixed(1)} ms of work per step with 5,000 runs, ${clock.toFixed(1)} ms on the clock`);
+  expect(average).toBeGreaterThan(0);
+  // GitHub's computers need about 35.
+  expect(average).toBeLessThan(70);
 });
 
 for (const palette of ['earth', 'blue']) for (const theme of ['dark', 'light']) {
