@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { Plan, Run } from '../src/shared/api.ts';
 import { addDays, weekStart } from '../src/shared/dates.ts';
-import { plan, raced, run, runs, sunday } from './plan.ts';
+import { NOW, plan, raced, run, runs, sunday } from './plan.ts';
 import { picture, problems, show, touch } from './show.ts';
 
 const dateOf = (r: Run) => new Date((r.start + (r.offset ?? 0)) * 1000).toISOString().slice(0, 10);
@@ -20,7 +20,7 @@ async function serveRuns(page: Page, all = runs, fail: (n: number) => string | n
 }
 /** As if they had been loaded before. */
 const savedRuns = (page: Page, all = runs, over: object = {}) => page.addInitScript((s) => { if (!localStorage.getItem('runs-v1')) localStorage.setItem('runs-v1', s); },
-  JSON.stringify({ runs: all, imported: [], loadedFrom: addDays(sunday, -1200), checkedTo: addDays(sunday, 6), checkedAt: Date.now(), complete: true, ...over }));
+  JSON.stringify({ runs: all, imported: [], loadedFrom: addDays(sunday, -1200), checkedTo: addDays(sunday, 6), checkedAt: NOW, complete: true, ...over }));
 const choose = (page: Page, name: string) => page.getByRole('group', { name: 'Show' }).getByRole('button', { name }).click();
 
 test.afterEach(async ({ page }) => {

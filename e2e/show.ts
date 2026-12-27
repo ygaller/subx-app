@@ -1,6 +1,6 @@
 import { type Page, test } from '@playwright/test';
 import type { Plan } from '../src/shared/api.ts';
-import { plan } from './plan.ts';
+import { NOW, plan } from './plan.ts';
 
 let found: string[] = [];
 /** What the page reported as an error since it was opened. */
@@ -8,6 +8,7 @@ export const problems = () => found;
 
 export async function show(page: Page, { data = plan, theme = 'dark', path = '/' }: { data?: Plan; theme?: string; path?: string } = {}) {
   found = [];
+  await page.clock.setFixedTime(NOW);
   page.on('console', (m) => m.type() === 'error' && found.push(m.text()));
   page.on('pageerror', (e) => found.push(e.message));
   await page.addInitScript((t) => localStorage.setItem('theme', t), theme);

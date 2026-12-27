@@ -2,9 +2,11 @@ import type { FoundRace, Plan, PlanWorkout, RaceList, Run } from '../src/shared/
 import { addDays, localDate, weekStart } from '../src/shared/dates.ts';
 import type { Duration, Repeat, Step, Target } from '../src/shared/plan.ts';
 
-// Invented workouts, placed in the current week.
+// Invented workouts, placed in the week of `NOW`.
 export const TIME_ZONE = 'Asia/Jerusalem';
-export const sunday = weekStart(localDate(new Date(), TIME_ZONE), 0);
+/** The time in the tests' browser: a Saturday, so that the week's runs are in the past, in a week that lies in one month. */
+export const NOW = Date.parse('2026-12-26T12:00:00+02:00');
+export const sunday = weekStart(localDate(new Date(NOW), TIME_ZONE), 0);
 
 const km = (n: number): Duration => ({ type: 'distance', meters: n * 1000 });
 const min = (n: number): Duration => ({ type: 'time', seconds: n * 60 });
@@ -28,14 +30,14 @@ export const plan: Plan = {
     w('blocks', 1, '2/1', [warm, repeat(2, step(km(2), pace(325)), rest(km(0.5), pace(390))), repeat(3, step(km(1), pace(310)), rest(km(0.5))), cool]),
     w('threshold', 3, 'Threshold', threshold(5, 275), {
       notes: 'לשמור על קצב אחיד של 4:35 בכל 5 החזרות!\n\nאם הדופק מעל 172, לעבור ל-4:40 ולסיים 4×1 km בלבד.\nShoes: the light pair is fine.',
-      change: { at: Date.now() - 3_600_000, before: { date: addDays(sunday, 3), name: 'Threshold', notes: '', steps: threshold(4, 280) } },
+      change: { at: NOW - 3_600_000, before: { date: addDays(sunday, 3), name: 'Threshold', notes: '', steps: threshold(4, 280) } },
     }),
     w('zone', 4, 'Zones', [step(min(40), { type: 'zone', zone: 3 })]),
     w('long', 6, 'שבת ארוכה', [step(km(5), pace(380)), step(km(5), pace(365)), step(km(6), pace(345))]),
   ],
-  removed: [{ key: 'gone', at: Date.now() - 60_000, date: addDays(sunday, 5), name: 'Hills' }],
+  removed: [{ key: 'gone', at: NOW - 60_000, date: addDays(sunday, 5), name: 'Hills' }],
   races: [],
-  sync: { lastSuccess: Date.now() - 120_000, error: null, errorSince: null },
+  sync: { lastSuccess: NOW - 120_000, error: null, errorSince: null },
   trackedFrom: addDays(sunday, -7),
   settings: { timeZone: TIME_ZONE, weekStart: 0, checks: '3', thresholdPace: 270, loadOff: false, restingHeartRate: 50, maxHeartRate: 185 },
 };
@@ -60,7 +62,7 @@ export const raceList: RaceList = {
     found('Invented City Marathon', 300, { distances: [42.2], city: 'Amsterdam', country: 'NL', url: 'https://rundida.com/marathon/invented/', source: 'rundida' }),
     ...Array.from({ length: 40 }, (_, i) => found(`Town ${i + 1} Marathon`, 60 + i, { distances: [42.2], city: 'Town', country: 'US', source: 'rundida' })),
   ],
-  updated: { runpanel: Date.now(), rundida: Date.now() },
+  updated: { runpanel: NOW, rundida: NOW },
 };
 
 const DAY = 86_400;
