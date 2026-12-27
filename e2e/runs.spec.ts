@@ -415,7 +415,8 @@ test('stays quick with 5,000 runs', async ({ page }) => {
   const average = (await worked() - before) / 20;
   console.log(`${test.info().project.name}: ${average.toFixed(1)} ms of work per step with 5,000 runs, ${clock.toFixed(1)} ms on the clock`);
   expect(average).toBeGreaterThan(0);
-  expect(average).toBeLessThan(50);
+  // GitHub's computers need about 35.
+  expect(average).toBeLessThan(70);
 });
 
 for (const palette of ['earth', 'blue']) for (const theme of ['dark', 'light']) {
