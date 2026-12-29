@@ -2,7 +2,7 @@ import type { Run } from './api.ts';
 import { formatDistance, formatPace } from './format.ts';
 
 /** A run with its calendar date and local start time, in seconds as if that place used UTC. */
-export type PlacedRun = Run & { date: string; local: number };
+export type PlacedRun = Run & { date: string; local: number; /** The same run in the imported file, whose name may be newer. */ copy?: Pick<Run, 'id' | 'name'> };
 
 /** Garmin's types, such as TRAIL_RUNNING, and the names in its export file, such as Trail Running. */
 export const isRunType = (type: unknown) => typeof type === 'string' && /(^|_)RUN(NING)?$/.test(type.trim().toUpperCase().replace(/\W+/g, '_'));
@@ -41,12 +41,17 @@ const sameDistance = (a: number, b: number) => Math.abs(a - b) <= Math.max(50, 0
 /** Runs from sub-x together with those from a file. A run that is in both is shown once. Both lists are oldest first. */
 export function combineRuns(subx: PlacedRun[], imported: PlacedRun[]): PlacedRun[] {
   let first = 0;
+  const both = new Map<string, PlacedRun>();
   const extra = imported.filter((r) => {
     while (first < subx.length && subx[first]!.local < r.local - SAME_START) first++;
-    for (let i = first; i < subx.length && subx[i]!.local <= r.local + SAME_START; i++) if (sameDistance(subx[i]!.meters, r.meters)) return false;
+    for (let i = first; i < subx.length && subx[i]!.local <= r.local + SAME_START; i++) if (sameDistance(subx[i]!.meters, r.meters)) {
+      const run = subx[i]!;
+      both.set(run.id, { ...run, maxHeartRate: run.maxHeartRate ?? r.maxHeartRate ?? null, copy: { id: r.id, name: r.name } });
+      return false;
+    }
     return true;
   });
-  return [...subx, ...extra].sort((a, b) => a.local - b.local);
+  return [...subx.map((r) => both.get(r.id) ?? r), ...extra].sort((a, b) => a.local - b.local);
 }
 
 function timeText(seconds: number): string {

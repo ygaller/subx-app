@@ -201,7 +201,7 @@ test('runs go only to their runner, and the server keeps nothing about them', as
   const today = new Date().toISOString().slice(0, 10);
   const from = new Date(Date.now() - 100 * 86_400_000).toISOString().slice(0, 10);
   const runs = async (r: typeof a, extra = '') => (await r.call('GET', `/api/runs?from=${from}&to=${today}${extra}`)).text();
-  const own = (r: typeof a) => ({ id: `${r.name}-RUNNING`, name: `RUNNING of ${r.name}`, start: expect.any(Number), offset: 7200, meters: 7654, seconds: 2345, heartRate: 143 });
+  const own = (r: typeof a) => ({ id: `${r.name}-RUNNING`, name: `RUNNING of ${r.name}`, start: expect.any(Number), offset: 7200, meters: 7654, seconds: 2345, heartRate: 143, maxHeartRate: null });
   const answers = await Promise.all([a, b, a, b].map((r) => runs(r)));
   [a, b, a, b].forEach((r, i) => expect(JSON.parse(answers[i]!)).toEqual({ result: 'ok', runs: [own(r)] }));
   expect(await runs(b, `&runner=${a.name}&runnerId=${a.name}`)).not.toContain(a.name);

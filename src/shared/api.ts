@@ -38,6 +38,8 @@ export interface Run {
   seconds: number;
   /** Average beats per minute. */
   heartRate: number | null;
+  /** Highest beats per minute. Runs saved on a device by an older version don't have it. */
+  maxHeartRate?: number | null;
 }
 
 export type RaceSource = 'runpanel' | 'rundida';

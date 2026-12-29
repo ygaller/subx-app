@@ -36,7 +36,7 @@ const IMPOSSIBLE = 12;
 export function readGarminFile(text: string, unit: 'km' | 'mi'): FileResult {
   const [head, ...rows] = parseCsv(text.replace(/^\uFEFF/, ''));
   const column = (name: string) => head?.findIndex((h) => h.toLowerCase() === name) ?? -1;
-  const [type, date, title, distance, time, heart] = ['activity type', 'date', 'title', 'distance', 'time', 'avg hr'].map(column) as [number, number, number, number, number, number];
+  const [type, date, title, distance, time, heart, highest] = ['activity type', 'date', 'title', 'distance', 'time', 'avg hr', 'max hr'].map(column) as [number, number, number, number, number, number, number];
   if ([type, date, distance, time].includes(-1)) return { problem: 'columns' };
 
   const runs = new Map<string, Run>();
@@ -53,7 +53,7 @@ export function readGarminFile(text: string, unit: 'km' | 'mi'): FileResult {
     const id = `file-${start}`;
     runs.set(id, {
       id, name: (row[title] ?? '').replace(/\s+/g, ' '), start, offset: 0,
-      meters: meters / length > IMPOSSIBLE ? far : meters, seconds: length, heartRate: number(row[heart] ?? '') || null,
+      meters: meters / length > IMPOSSIBLE ? far : meters, seconds: length, heartRate: number(row[heart] ?? '') || null, maxHeartRate: number(row[highest] ?? '') || null,
     });
   }
   if (!runs.size) return { problem: unreadable ? 'unreadable' : 'no-runs' };

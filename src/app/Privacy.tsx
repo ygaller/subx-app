@@ -10,7 +10,7 @@ export function Privacy({ onBack }: { onBack: () => void }) {
       <ul><li>Your workouts, your coach’s notes, and what changed in them</li><li>Your ticks, moved days and settings</li><li>Races you add</li><li>Your resting and maximum heart rate, if you enter them</li><li>When you sent a workout to your watch</li><li>Your calendar link, if you use it</li><li>An address for sending notifications to your phone, if you turn them on</li></ul>
       <p>Your coach’s notes are stored as written. If they mention an injury or anything else about your health, that is stored too.</p>
       <h2>Only on your device</h2>
-      <ul><li>What keeps you signed in</li><li>A copy of your plan, so the app works offline</li><li>Your Garmin runs, if you load or import them: name, time, distance and average heart rate. A file you import is read on your device and isn’t sent. Signing out removes the runs.</li></ul>
+      <ul><li>What keeps you signed in</li><li>A copy of your plan, so the app works offline</li><li>Your Garmin runs, if you load or import them: name, time, distance, and average and highest heart rate. Types that you choose for them stay here too. A file you import is read on your device and isn’t sent. Signing out removes all of this.</li></ul>
       <h2>Never stored on our server</h2>
       <ul><li>Your password. It goes from your device directly to sub-x’s sign-in service, run by Google.</li><li>Your email, phone number or sub-x profile</li><li>Your runs, their heart rate or anything else from Garmin</li></ul>
       <h2>Passes through, but isn’t kept</h2>
