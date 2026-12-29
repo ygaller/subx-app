@@ -406,6 +406,83 @@ test('the histogram stays weekly when the graph shows months', async ({ page }) 
   await picture(page, 'performance-histogram');
 });
 
+const typed = [
+  ...Array.from({ length: 40 }, (_, i) => run(`easy-${i}`, -4 - i * 2, 10_000, 360, 140, { name: 'Running', maxHeartRate: i === 3 ? 184 : 155 })),
+  ...Array.from({ length: 6 }, (_, i) => run(`tempo-${i}`, -5 - i * 7, 12_000, 310, 165, { name: 'Tempo 3/6/3', maxHeartRate: 180 })),
+  run('last', -2, 10_000, 360, 140, { name: 'Running', maxHeartRate: 155 }),
+];
+
+test('types choose the dots and the trend, but not the distance', async ({ page }) => {
+  await savedRuns(page, typed);
+  await show(page, { path: '/#performance' });
+  const chip = (name: RegExp | string) => page.getByRole('group', { name: 'Types of runs' }).getByRole('button', { name });
+  const trend = () => page.locator('path.trend').evaluateAll((all) => all.map((p) => p.getAttribute('d')).join());
+  const distance = () => page.locator('.distance-line').first().getAttribute('d');
+  await expect(chip('All types')).toHaveAttribute('aria-pressed', 'true');
+  await expect(chip(/Tempo 6/)).toBeVisible();
+  await expect(chip(/Zone 2 41/)).toBeVisible();
+  const before = [await trend(), await distance(), await page.locator('.histogram').textContent()];
+  await picture(page, 'performance-types');
+
+  await chip(/Tempo/).click();
+  expect(await count(page)).toBe(6);
+  await expect(page.locator('.dots path')).toHaveCount(1);
+  await expect(page.locator('.dots .tempo')).toHaveCount(1);
+  await expect(page.locator('.about')).toContainText('Tempo 3/6/3');
+  expect(await trend()).not.toBe(before[0]);
+  expect(await distance()).toBe(before[1]);
+  expect(await page.locator('.histogram').textContent()).toBe(before[2]);
+  await expect(page.getByRole('button', { name: 'Later run' })).toBeDisabled();
+  await picture(page, 'performance-types-tempo');
+
+  await chip(/Zone 2/).click();
+  expect(await count(page)).toBe(47);
+  await chip(/Zone 2/).click();
+  await chip(/Tempo/).click();
+  await expect(chip('All types')).toHaveAttribute('aria-pressed', 'true');
+  await chip(/Race/).click();
+  await expect(page.locator('.graph .empty')).toBeVisible();
+  await expect(page.locator('.about h2')).toHaveCount(0);
+  await chip('All types').click();
+  expect(await trend()).toBe(before[0]);
+});
+
+test('correct the type of a run', async ({ page }) => {
+  await savedRuns(page, typed);
+  await show(page, { path: '/#performance' });
+  const sent: string[] = [];
+  const type = page.getByRole('combobox', { name: 'Type of run' });
+  const about = page.locator('.about');
+  await expect(type).toHaveValue('easy');
+  await expect(about).toContainText('From its distance, pace and heart rate');
+  page.on('request', (r) => sent.push(r.url()));
+  await type.selectOption('Race');
+  await expect(about).toContainText('Chosen by you');
+  await expect(page.locator('.dots .race')).toHaveCount(1);
+  expect(sent).toEqual([]);
+  await page.reload();
+  await expect(type).toHaveValue('race');
+  // A run stays when its new type isn't shown.
+  await page.getByRole('button', { name: /^Race 1/ }).click();
+  await type.selectOption('Long run');
+  await expect(type).toHaveValue('long');
+  await expect(page.locator('.dots path')).toHaveCount(0);
+  await type.selectOption('Zone 2');
+  await expect(about).toContainText('From its distance, pace and heart rate');
+  expect(await page.evaluate(() => localStorage.getItem('types-v1'))).toBe('{}');
+});
+
+test('the types you chose are removed when you sign out', async ({ page }) => {
+  await savedRuns(page, typed);
+  await show(page, { path: '/#performance' });
+  await page.getByRole('combobox', { name: 'Type of run' }).selectOption('Tempo');
+  expect(await page.evaluate(() => localStorage.getItem('types-v1'))).toBe('{"last":"tempo"}');
+  await page.goto('/#settings');
+  await page.getByRole('button', { name: 'Sign out' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Sign in with your sub-x account' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('types-v1'))).toBeNull();
+});
+
 test('mouse: wheel, drag and hover', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a mouse');
   await savedRuns(page);

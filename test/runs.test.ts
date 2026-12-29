@@ -45,6 +45,12 @@ describe('combineRuns', () => {
     const file = place([run('file', '2026-12-14T06:31:00Z', { meters: 12_300 })]);
     expect(combineRuns(subx, file).map((r) => r.id)).toEqual(['subx']);
   });
+  it('takes the highest heart rate and the name in the file along', () => {
+    const subx = place([run('subx', '2026-12-14T06:30:00Z')]);
+    const file = place([run('file', '2026-12-14T06:30:20Z', { name: 'Tempo', maxHeartRate: 171 })]);
+    expect(combineRuns(subx, file)).toMatchObject([{ id: 'subx', name: 'Run', maxHeartRate: 171, copy: { id: 'file', name: 'Tempo' } }]);
+    expect(combineRuns(place([run('subx', '2026-12-14T06:30:00Z', { maxHeartRate: 180 })]), file)[0]!.maxHeartRate).toBe(180);
+  });
   it('keeps different runs', () => {
     const subx = place([run('subx', '2026-12-14T06:30:00Z')]);
     const file = place([run('later', '2026-12-14T06:40:00Z'), run('longer', '2026-12-14T06:30:30Z', { meters: 12_000 }), run('old', '2020-01-01T06:30:00Z')]);

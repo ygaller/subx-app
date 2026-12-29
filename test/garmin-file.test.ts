@@ -20,8 +20,8 @@ describe('readGarminFile', () => {
     )}\r\n`);
     expect(r).toMatchObject({ others: 2, unreadable: 1 });
     expect(r.runs).toMatchObject([
-      { name: 'Morning, easy "run"', start: Date.parse('2024-03-02T06:31:05Z') / 1000, offset: 0, meters: 12_310, seconds: 3730, heartRate: 152 },
-      { name: 'ריצת שטח, יער', meters: 8000, seconds: 3599.6, heartRate: null },
+      { name: 'Morning, easy "run"', start: Date.parse('2024-03-02T06:31:05Z') / 1000, offset: 0, meters: 12_310, seconds: 3730, heartRate: 152, maxHeartRate: 170 },
+      { name: 'ריצת שטח, יער', meters: 8000, seconds: 3599.6, heartRate: null, maxHeartRate: null },
     ]);
   });
   it('finds columns by name, in any order', () => {

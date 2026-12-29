@@ -1,7 +1,8 @@
 import type { Plan, Race, RaceList, Run, StateChange } from '../shared/api.ts';
 import { addDays, localDate } from '../shared/dates.ts';
 import { type FileProblem, readGarminFile } from '../shared/garminFile.ts';
-import { mergeRuns } from '../shared/runs.ts';
+import { mergeRuns, type PlacedRun } from '../shared/runs.ts';
+import type { Choices, RunType } from '../shared/runType.ts';
 import { applyQueue } from './queue.ts';
 import { silence, turnOff } from './notifications.ts';
 import { send, signedRequest } from './request.ts';
@@ -34,6 +35,8 @@ export interface AppState {
   refreshing: boolean;
   show: Show;
   runs: SavedRuns;
+  /** Types the runner chose, on this device only. */
+  types: Choices;
   /** Runs are being loaded, back to this day so far. */
   loadingRuns: string | null;
   /** Key of the workout being sent to Garmin. */
@@ -49,6 +52,7 @@ const QUEUE = 'queue-v1';
 const ACCOUNT = 'account-v1';
 const RUNS = 'runs-v1';
 const SHOW = 'show-v1';
+const TYPES = 'types-v1';
 const STALE = 10 * 60_000;
 const NO_RUNS: SavedRuns = { runs: [], imported: [], loadedFrom: null, checkedTo: null, checkedAt: 0, complete: false };
 
@@ -82,7 +86,7 @@ let queue = read<StateChange[]>(QUEUE, []);
 let state: AppState = {
   phase: saved ? 'ready' : 'loading',
   plan: saved && applyQueue(saved, queue),
-  show: read<Show>(SHOW, 'plan'), runs: read(RUNS, NO_RUNS), loadingRuns: null,
+  show: read<Show>(SHOW, 'plan'), runs: read(RUNS, NO_RUNS), types: read<Choices>(TYPES, {}), loadingRuns: null,
   offline: false, refreshing: false, sending: null, told: '', notice: '',
 };
 const listeners = new Set<() => void>();
@@ -119,6 +123,7 @@ async function api(method: string, path: string, body?: unknown): Promise<Respon
     // Deleted here or on another device.
     if (res.status === 410) {
       dropQueue();
+      dropTypes();
       await leave(DELETED);
     }
     return res;
@@ -135,6 +140,12 @@ export { api as request };
 function dropQueue() {
   queue = [];
   localStorage.removeItem(QUEUE);
+}
+
+/** Not when a session ends by itself, because the same runs come back with the same account. */
+function dropTypes() {
+  localStorage.removeItem(TYPES);
+  update({ types: {} });
 }
 
 /** Shows the sign-in screen and removes the saved plan. Changes still waiting are kept for the same account. */
@@ -304,6 +315,18 @@ export function checkRuns() {
   if (Date.now() - state.runs.checkedAt > STALE) void refreshRuns(true);
 }
 
+/** Null goes back to the type the app found. */
+export function chooseType(run: PlacedRun, type: RunType | null) {
+  const { [run.id]: _, [run.copy?.id ?? '']: __, ...others } = state.types;
+  const types = type ? { ...others, [run.id]: type } : others;
+  try {
+    write(TYPES, types);
+  } catch {
+    return notify('This device has no room to save that');
+  }
+  update({ types });
+}
+
 export function setShow(show: Show) {
   write(SHOW, show);
   update({ show });
@@ -435,6 +458,7 @@ export async function enter(email: string, password: string): Promise<string> {
         localStorage.removeItem(RUNS);
         update({ runs: NO_RUNS });
         dropQueue();
+        dropTypes();
       }
       setAccount(account);
     });
@@ -451,6 +475,7 @@ export async function signOut() {
   if (state.phase === 'signed-out') return;
   if (queue.length) return notify('You have changes that aren’t saved yet. Connect to the internet, then sign out.');
   await turnOff().catch(() => {});
+  dropTypes();
   setAccount(null);
   await leave('');
 }
@@ -460,6 +485,7 @@ export async function deleteData() {
   if (!res) return notify('You need a connection to delete your data');
   if (!res.ok) return res.status === 410 ? undefined : notify('That didn’t work. Your data is still there. Try again.');
   dropQueue();
+  dropTypes();
   setAccount(null);
   await leave(DELETED);
 }
@@ -468,7 +494,9 @@ export function start() {
   void open();
   addEventListener('storage', (e) => {
     // Another tab loaded or imported runs. Without them, this tab would later save over them.
-    if (!replaced() && e.key === RUNS) update({ runs: read(RUNS, NO_RUNS) });
+    if (replaced()) return;
+    if (e.key === RUNS) update({ runs: read(RUNS, NO_RUNS) });
+    if (e.key === TYPES) update({ types: read<Choices>(TYPES, {}) });
   });
   addEventListener('online', () => void open());
   addEventListener('offline', () => update({ offline: true }));

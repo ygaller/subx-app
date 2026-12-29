@@ -157,7 +157,7 @@ describe('runs', () => {
     ] }));
     try {
       const before = await plan();
-      expect(await (await get(range)).json()).toEqual({ result: 'ok', runs: [{ id: 'a', name: 'Morning', start: 1_790_000_000, offset: 7200, meters: 5000, seconds: 1500, heartRate: 150 }] });
+      expect(await (await get(range)).json()).toEqual({ result: 'ok', runs: [{ id: 'a', name: 'Morning', start: 1_790_000_000, offset: 7200, meters: 5000, seconds: 1500, heartRate: 150, maxHeartRate: null }] });
       const url = new URL(String(seen.mock.calls[0]![0]));
       expect(url.pathname).toBe('/activity/getSummaries');
       // A day more on each side, so time zones can't cut off an edge.

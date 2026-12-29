@@ -27,6 +27,7 @@ export function normalizeActivities(body: unknown): Run[] {
       meters: positive(r.distanceInMeters),
       seconds: positive(r.durationInSeconds),
       heartRate: positive(r.averageHeartRateInBeatsPerMinute) || null,
+      maxHeartRate: positive(r.maxHeartRateInBeatsPerMinute) || null,
     });
   }
   return [...runs.values()];

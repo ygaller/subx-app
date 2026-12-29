@@ -1,13 +1,14 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Plan, Race } from '../shared/api.ts';
-import { formatDistance, raceDate } from '../shared/format.ts';
+import { findBasePace, formatDistance, raceDate } from '../shared/format.ts';
 import { performance } from '../shared/performance.ts';
 import { type PlacedRun, runCount } from '../shared/runs.ts';
+import { chosenType, REASONS, RUN_TYPES, type RunType, runTypes, type Typed } from '../shared/runType.ts';
 import { BUCKET, chooseLabels, clampView, dateMarks, dateOf, dayOf, type Distance, distanceAxis, distances, distancesIn, histogram, limitsOf, nearest, pan, type Period, periodFor, periodText, scoreAxis, startView, trend, type View, zoom } from '../shared/timeline.ts';
 import { Icon, IconButton } from './parts.tsx';
 import { raceDetails } from './Races.tsx';
 import { RunFacts, RunLoader } from './Runs.tsx';
-import { type AppState, checkRuns } from './store.ts';
+import { type AppState, checkRuns, chooseType } from './store.ts';
 
 const TREND = 'trend-v1';
 const DISTANCE = 'weekly-v1';
@@ -21,7 +22,8 @@ const NAME_FONT = '500 13px "Rubik Variable", "Noto Sans Hebrew", sans-serif';
 const DRAG = 5;
 
 type Picked = { kind: 'run' | 'race'; id: string };
-type Scored = { run: PlacedRun; day: number; score: number };
+type Scored = { run: PlacedRun; day: number; score: number; typed: Typed };
+const TYPES = Object.keys(RUN_TYPES) as RunType[];
 
 const canvas = document.createElement('canvas').getContext('2d')!;
 function nameWidth(name: string) {
@@ -158,8 +160,14 @@ function Graph({ points, blocks, period, most, races, view, limits, showTrend, p
 
   const at = (n: number) => n.toFixed(1);
   // One path for all dots stays fast with thousands of them.
-  const dotPath = dots.map((d) => `M${at(d.x)} ${at(d.y)}h0`).join('');
   const dot = dots.length > 400 ? 5 : 8;
+  const paths = TYPES.map((type) => ({ type, path: '' }));
+  dots.forEach((d, i) => {
+    const { type } = shown[i]!.typed;
+    const r = dot * 0.8;
+    // Races are few, and matter most. Their shape also tells them apart without colors.
+    paths[TYPES.indexOf(type)]!.path += type === 'race' ? `M${at(d.x)} ${at(d.y - r)}l${r} ${r}l${-r} ${r}l${-r} ${-r}z` : `M${at(d.x)} ${at(d.y)}h0`;
+  });
   const distancePath = most ? blocks.map((b, i) => `${i ? 'L' : 'M'}${at(x(b.day))} ${at(kmY(b.km))}H${at(x(b.end))}`).join('') : '';
   return (
     <div ref={box} className="graph" tabIndex={0} role="group" aria-label={`Performance graph. ${summary}. Arrow keys move it, plus and minus zoom.`}
@@ -179,8 +187,8 @@ function Graph({ points, blocks, period, most, races, view, limits, showTrend, p
             {races.map((r, i) => <line key={r.id} className={`race-line ${r.primary ? 'primary' : ''} ${picked?.id === r.id ? 'on' : ''}`} x1={lines[i]} x2={lines[i]} y1={-6} y2={height} />)}
             {distancePath && <path className="distance-line" d={distancePath} strokeWidth={perDay * 30 < 12 ? 1 : 2} />}
             {block && <path className="distance-line on" d={`M${at(x(block.day))} ${at(kmY(block.km))}H${at(x(block.end))}`} strokeWidth={6} />}
-            <path className="ring" d={dotPath} strokeWidth={dot + 3} />
-            <path className="dots" d={dotPath} strokeWidth={dot} />
+            <g className="ring" strokeWidth={dot + 3}>{paths.map(({ type, path }) => path && <path key={type} d={path} />)}</g>
+            <g className="dots" strokeWidth={dot}>{paths.map(({ type, path }) => path && <path key={type} className={type} d={path} />)}</g>
             {showTrend && ['casing', 'trend'].map((c) => pieces.map((p) => <path key={`${c}${p[0]!.day}`} className={c} d={p.length > 1 ? `M${p.map((q) => `${at(x(q.day))} ${at(y(q.score))}`).join('L')}` : `M${at(x(p[0]!.day))} ${at(y(p[0]!.score))}h0`} />))}
           </g>
           {chosen >= 0 && <circle className="chosen" cx={dots[chosen]!.x} cy={dots[chosen]!.y} r={7} />}
@@ -190,6 +198,34 @@ function Graph({ points, blocks, period, most, races, view, limits, showTrend, p
       {block && <DistanceTip block={block} period={period} middle={SPACE.left + (Math.max(0, x(block.day)) + Math.min(width, x(block.end))) / 2} y={SPACE.top + kmY(block.km)} width={size.width} />}
       {!shown.length && <p className="empty">No scored runs in this period</p>}
     </div>
+  );
+}
+
+const Key = ({ type }: { type: RunType }) => <i className={`type-key ${type}`} aria-hidden="true" />;
+
+/** What the dots and the trend show. None chosen means all. */
+function TypeFilter({ counts, chosen, onChange }: { counts: Map<RunType, number>; chosen: RunType[]; onChange: (chosen: RunType[]) => void }) {
+  const press = (type: RunType) => onChange(chosen.includes(type) ? chosen.filter((t) => t !== type) : [...chosen, type]);
+  return (
+    <div className="types" role="group" aria-label="Types of runs">
+      <button className="btn small" aria-pressed={!chosen.length} onClick={() => onChange([])}>All types</button>
+      {TYPES.map((type) => (
+        <button key={type} className="btn small" aria-pressed={chosen.includes(type)} onClick={() => press(type)}><Key type={type} />{RUN_TYPES[type]} <span className="count">{counts.get(type) ?? 0}</span></button>
+      ))}
+    </div>
+  );
+}
+
+/** Choosing the type that the app found takes the runner's choice back. */
+function TypeChoice({ run, typed, found, onChange }: { run: PlacedRun; typed: Typed; found: RunType; onChange: () => void }) {
+  return (
+    <p className="type-choice">
+      <Key type={typed.type} />
+      <select aria-label="Type of run" value={typed.type} onChange={(e) => { onChange(); chooseType(run, e.target.value === found ? null : (e.target.value as RunType)); }}>
+        {TYPES.map((type) => <option key={type} value={type}>{RUN_TYPES[type]}</option>)}
+      </select>
+      <span className="sum">{REASONS[typed.from]}</span>
+    </p>
   );
 }
 
@@ -223,7 +259,7 @@ function Histogram({ weeks, today }: { weeks: Distance[]; today: string }) {
 export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImport }: {
   state: AppState; runs: PlacedRun[]; today: string; onBack: () => void; onWeek: (date: string) => void; onHeart: () => void; onImport: () => void;
 }) {
-  const { races, settings } = state.plan as Plan;
+  const { races, settings, workouts } = state.plan as Plan;
   const [range, setRange] = useState<{ days: number | null } | View>({ days: 365 });
   const [showTrend, setShowTrend] = useState(() => localStorage.getItem(TREND) !== 'off');
   const [showDistance, setShowDistance] = useState(() => localStorage.getItem(DISTANCE) !== 'off');
@@ -232,12 +268,17 @@ export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImp
   const [hover, setHover] = useState<Picked | null>(null);
   useEffect(checkRuns, []);
 
-  const points = useMemo(() => runs.flatMap((run): Scored[] => {
+  const [only, setOnly] = useState<RunType[]>([]);
+  const found = useMemo(() => runTypes(runs, { races, workouts, settings }, findBasePace(workouts)), [runs, races, workouts, settings]);
+  const every = useMemo(() => runs.flatMap((run): Scored[] => {
     const score = performance(run, settings);
-    return score === null ? [] : [{ run, day: run.local / 86_400, score }];
-  }), [runs, settings]);
-  const limits = useMemo(() => limitsOf(points.map((p) => p.run.date), races.map((r) => r.date), today), [points, races, today]);
-  const first = points[0]?.run.date ?? today;
+    const chosen = chosenType(run, state.types);
+    return score === null ? [] : [{ run, day: run.local / 86_400, score, typed: chosen ? { type: chosen, from: 'you' } : found.get(run.id)! }];
+  }), [runs, settings, found, state.types]);
+  // The dots and the trend. Everything about distance counts all runs.
+  const points = useMemo(() => (only.length ? every.filter((p) => only.includes(p.typed.type)) : every), [every, only]);
+  const limits = useMemo(() => limitsOf(every.map((p) => p.run.date), races.map((r) => r.date), today), [every, races, today]);
+  const first = every[0]?.run.date ?? today;
   const show = (r: typeof range): View => ('days' in r ? startView(r.days, limits, first, today) : clampView(r, limits));
   const view = show(range);
   const change = (act: (view: View) => View) => setRange((r) => act(show(r)));
@@ -254,13 +295,17 @@ export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImp
   const count = races.filter((r) => visible(dayOf(r.date) + 0.5)).length;
   const summary = [`${monthAndYear(view.from)} – ${monthAndYear(view.to)}`, runCount(shown.length).replace('No runs', 'No scored runs'), count && `${count} race${count === 1 ? '' : 's'}`, most > 0 && `up to ${kmText(most)}\u00a0km a ${period}`].filter(Boolean).join(' · ');
 
+  const counts = new Map<RunType, number>();
+  for (const p of every) if (visible(p.day)) counts.set(p.typed.type, (counts.get(p.typed.type) ?? 0) + 1);
+
   const look = hover ?? picked;
   const race = look?.kind === 'race' ? races.find((r) => r.id === look.id) : undefined;
   // Without a choice, the latest run in view.
-  const run = race ? undefined : (look && points.find((p) => p.run.id === look.id && visible(p.day))) ?? shown.at(-1);
-  const index = run ? points.indexOf(run) : -1;
-  const step = (by: number) => {
-    const next = points[index + by]!;
+  // One that was just given another type stays, even if that type isn't shown.
+  const run = race ? undefined : (look && every.find((p) => p.run.id === look.id && visible(p.day))) ?? shown.at(-1);
+  const before = run && points.findLast((p) => p.day < run.day);
+  const after = run && points.find((p) => p.day > run.day);
+  const step = (next: Scored) => {
     setPicked({ kind: 'run', id: next.run.id });
     setHover(null);
     if (!visible(next.day)) change((v) => pan(v, limits, next.day - (v.from + v.to) / 2));
@@ -273,10 +318,10 @@ export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImp
   return (
     <main className="settings performance">
       <div className="bar"><IconButton icon="prev" label="Back" onClick={onBack} /><h1>Performance</h1></div>
-      <RunLoader state={{ ...state, show: 'both' }} earliest={points.length > 0 && view.from <= dayOf(first)} onImport={onImport} />
+      <RunLoader state={{ ...state, show: 'both' }} earliest={every.length > 0 && view.from <= dayOf(first)} onImport={onImport} />
       {!ready ? (
         <div className="none"><h2>Set your heart rates</h2><p>Performance compares your speed with how hard your heart worked. It needs your resting and maximum heart rate.</p><button className="btn main-btn" onClick={onHeart}>Set heart rates</button></div>
-      ) : !points.length ? (
+      ) : !every.length ? (
         <div className="none"><h2>No scored runs yet</h2><p>A run gets a score when it’s at least 15 minutes long and has a heart rate.</p></div>
       ) : (
         <>
@@ -297,13 +342,14 @@ export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImp
           <Graph points={points} blocks={blocks} period={period} most={most} races={races} view={view} limits={limits} showTrend={showTrend} summary={summary}
             picked={race ? { kind: 'race', id: race.id } : run ? { kind: 'run', id: run.run.id } : null}
             onView={change} onWidth={setWidth} onPick={(p, sure) => { if (sure) { setPicked(p); setHover(null); } else if (p?.id !== hover?.id) setHover(p); }} />
+          <TypeFilter counts={counts} chosen={only} onChange={(types) => { setOnly(types); setPicked(null); setHover(null); }} />
           <section className="about" aria-label="Selected">
             {race && <><h2><Icon name="flag" /> <bdi>{race.name}</bdi></h2><p className="sum">{race.primary ? 'Primary race · ' : ''}{raceDetails(race, today)}</p></>}
-            {run && <><h2><bdi>{run.run.name || 'Run'}</bdi></h2><p className="sum">{raceDate(run.run.date)}</p><p><RunFacts run={run.run} settings={settings} /></p></>}
+            {run && <><h2><bdi>{run.run.name || 'Run'}</bdi></h2><p className="sum">{raceDate(run.run.date)}</p><p><RunFacts run={run.run} settings={settings} /></p><TypeChoice run={run.run} typed={run.typed} found={found.get(run.run.id)!.type} onChange={() => setPicked({ kind: 'run', id: run.run.id })} /></>}
             <div className="nav">
               {(race || run) && <button className="btn" onClick={() => onWeek(race?.date ?? run!.run.date)}>Open week</button>}
-              {run && <button className="btn" disabled={index <= 0} onClick={() => step(-1)}>Earlier run</button>}
-              {run && <button className="btn" disabled={index >= points.length - 1} onClick={() => step(1)}>Later run</button>}
+              {run && <button className="btn" disabled={!before} onClick={() => step(before!)}>Earlier run</button>}
+              {run && <button className="btn" disabled={!after} onClick={() => step(after!)}>Later run</button>}
             </div>
           </section>
           <Histogram weeks={distancesIn(all.week, view)} today={today} />
