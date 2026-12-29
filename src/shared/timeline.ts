@@ -137,6 +137,18 @@ export function periodText({ day, end }: Distance, period: Period): string {
 /** Those at least partly in view. */
 export const distancesIn = (all: Distance[], view: View) => all.filter((d) => d.day < view.to && d.end > view.from);
 
+export const BUCKET = 10;
+
+/** How many there are of each distance, in steps of 10 km: 10 belongs to 10–20. From the shortest to the longest, with the empty steps between. */
+export function histogram(all: Distance[]): { from: number; count: number }[] {
+  if (!all.length) return [];
+  const steps = all.map((d) => Math.floor(d.km / BUCKET));
+  const first = Math.min(...steps);
+  const counts = Array.from({ length: Math.max(...steps) - first + 1 }, () => 0);
+  for (const step of steps) counts[step - first]!++;
+  return counts.map((count, i) => ({ from: (first + i) * BUCKET, count }));
+}
+
 /** From zero to exactly `most`, with round numbers between them. */
 export function distanceAxis(most: number): number[] {
   for (const step of [1, 2, 5, 10, 20, 50, 100, 200]) {

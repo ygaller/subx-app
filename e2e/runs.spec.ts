@@ -377,6 +377,35 @@ test('point at a week or month to see its exact distance', async ({ page, isMobi
   await expect(tip).toHaveCount(0);
 });
 
+test('the histogram counts the full weeks in view', async ({ page }) => {
+  // Weeks of 30, 10 and 25 km, the last without a score. The current week, with 8 km, isn't over.
+  await savedRuns(page, [run('a', -98, 30_000, 330, 150), run('b', -14, 10_000, 330, 150), run('c', -7, 13_000, 330, null), run('d', -5, 12_000, 330, null), run('now', 0, 8000, 330, 150)]);
+  await show(page, { path: '/#performance' });
+  const bars = page.locator('.histogram li');
+  const names = () => bars.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(page.locator('.histogram .sum')).toHaveText('14 weeks · this week isn’t counted yet');
+  expect(await names()).toEqual(['0 to 10 km: 11 weeks', '10 to 20 km: 1 week', '20 to 30 km: 1 week', '30 to 40 km: 1 week']);
+  await page.getByRole('button', { name: '3 months' }).click();
+  await expect(bars).toHaveCount(3);
+  // It has its own place, whatever lies over the graph.
+  await page.getByRole('checkbox', { name: 'Weekly distance' }).uncheck();
+  await expect(bars).toHaveCount(3);
+});
+
+test('the histogram stays weekly when the graph shows months', async ({ page }) => {
+  await savedRuns(page);
+  await show(page, { data: raced, path: '/#performance' });
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Monthly distance' })).toBeChecked();
+  const counts = (await page.locator('.histogram .column b').allTextContents()).map(Number);
+  const total = Number(/^\d+/.exec((await page.locator('.histogram .sum').textContent())!)![0]);
+  expect(counts.reduce((a, b) => a + b, 0)).toBe(total);
+  expect(total).toBeGreaterThan(80);
+  await page.locator('.histogram').scrollIntoViewIfNeeded();
+  await picture(page, 'performance-histogram');
+});
+
 test('mouse: wheel, drag and hover', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a mouse');
   await savedRuns(page);
