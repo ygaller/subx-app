@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseLabels, clampView, dateMarks, dayOf, distanceAxis, distances, limitsOf, nearest, pan, periodFor, scoreAxis, startView, trend, zoom } from '../src/shared/timeline.ts';
+import { chooseLabels, clampView, dateMarks, dayOf, distanceAxis, distances, limitsOf, nearest, pan, periodFor, periodText, scoreAxis, startView, trend, zoom } from '../src/shared/timeline.ts';
 
 const d = (date: string) => dayOf(date);
 const limits = { from: d('2024-01-01'), to: d('2027-01-01') };
@@ -127,6 +127,12 @@ describe('distance', () => {
     const [phone, computer] = [310, 900];
     expect([91, 200, 365].map((to) => periodFor({ from: 0, to }, phone))).toEqual(['week', 'week', 'month']);
     expect([91, 365, 730].map((to) => periodFor({ from: 0, to }, computer))).toEqual(['week', 'week', 'month']);
+  });
+  it('names a week or month', () => {
+    const text = (from: string, end: string, period: 'week' | 'month') => periodText({ day: dayOf(from), end: dayOf(end), km: 1 }, period).replace(/\s/g, ' ');
+    expect(text('2026-12-20', '2026-12-27', 'week')).toMatch(/^20 ?– ?26 Dec 2026$/);
+    expect(text('2026-12-27', '2027-01-03', 'week')).toMatch(/^27 Dec 2026 – 2 Jan 2027$/);
+    expect(text('2026-12-01', '2027-01-01', 'month')).toBe('Dec 2026');
   });
   it('ends the axis at the most kilometres, without crowding it', () => {
     expect(distanceAxis(62.4)).toEqual([0, 20, 40, 62.4]);

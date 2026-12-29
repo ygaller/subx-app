@@ -128,6 +128,12 @@ export function distances(runs: { date: string; meters: number }[], period: Peri
   return all;
 }
 
+/** Such as "20–26 Dec 2026" or "Dec 2026". */
+export function periodText({ day, end }: Distance, period: Period): string {
+  const format = new Intl.DateTimeFormat('en-GB', { ...(period === 'week' && { day: 'numeric' }), month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return format.formatRange(new Date(dateOf(day)), new Date(dateOf(end - 1)));
+}
+
 /** Those at least partly in view. */
 export const distancesIn = (all: Distance[], view: View) => all.filter((d) => d.day < view.to && d.end > view.from);
 
