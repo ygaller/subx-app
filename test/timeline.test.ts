@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseLabels, clampView, dateMarks, dayOf, limitsOf, nearest, pan, scoreAxis, startView, trend, zoom } from '../src/shared/timeline.ts';
+import { chooseLabels, clampView, dateMarks, dayOf, limitsOf, nearest, pan, scoreAxis, startView, trend, weekAxis, weeklyKm, zoom } from '../src/shared/timeline.ts';
 
 const d = (date: string) => dayOf(date);
 const limits = { from: d('2024-01-01'), to: d('2027-01-01') };
@@ -105,4 +105,22 @@ it('finds the closest thing to a tap', () => {
   expect(nearest(points, [102], 101, 52)).toEqual({ kind: 'run', index: 1 });
   expect(nearest(points, [60], 300, 50)).toEqual({ kind: 'run', index: 1 });
   expect(nearest([], [], 1, 1)).toBeNull();
+});
+
+describe('weekly distance', () => {
+  const ran = (date: string, km: number) => ({ date, meters: km * 1000 });
+  it('adds up weeks from Sunday to Saturday, with the empty ones between', () => {
+    // 2026-12-06 is a Sunday.
+    expect(weeklyKm([ran('2026-12-05', 5), ran('2026-12-06', 10), ran('2026-12-12', 7.5), ran('2026-12-20', 3)], '2026-12-29')).toEqual([
+      { day: dayOf('2026-11-29'), km: 5 }, { day: dayOf('2026-12-06'), km: 17.5 }, { day: dayOf('2026-12-13'), km: 0 },
+      { day: dayOf('2026-12-20'), km: 3 }, { day: dayOf('2026-12-27'), km: 0 },
+    ]);
+    expect(weeklyKm([], '2026-12-29')).toEqual([]);
+  });
+  it('ends the axis at the most kilometres, without crowding it', () => {
+    expect(weekAxis(62.4)).toEqual([0, 20, 40, 62.4]);
+    expect(weekAxis(41)).toEqual([0, 10, 20, 30, 41]);
+    expect(weekAxis(3)).toEqual([0, 1, 2, 3]);
+    expect(weekAxis(0.4)).toEqual([0, 0.4]);
+  });
 });
