@@ -3,7 +3,7 @@ import type { Plan, Race } from '../shared/api.ts';
 import { formatDistance, raceDate } from '../shared/format.ts';
 import { performance } from '../shared/performance.ts';
 import { type PlacedRun, runCount } from '../shared/runs.ts';
-import { chooseLabels, clampView, dateMarks, dateOf, dayOf, type Distance, distanceAxis, distances, distancesIn, limitsOf, nearest, pan, type Period, periodFor, periodText, scoreAxis, startView, trend, type View, zoom } from '../shared/timeline.ts';
+import { BUCKET, chooseLabels, clampView, dateMarks, dateOf, dayOf, type Distance, distanceAxis, distances, distancesIn, histogram, limitsOf, nearest, pan, type Period, periodFor, periodText, scoreAxis, startView, trend, type View, zoom } from '../shared/timeline.ts';
 import { Icon, IconButton } from './parts.tsx';
 import { raceDetails } from './Races.tsx';
 import { RunFacts, RunLoader } from './Runs.tsx';
@@ -193,6 +193,33 @@ function Graph({ points, blocks, period, most, races, view, limits, showTrend, p
   );
 }
 
+/** The number of weeks by distance. The current week is left out, as it isn't over. */
+function Histogram({ weeks, today }: { weeks: Distance[]; today: string }) {
+  const over = weeks.filter((w) => w.end <= dayOf(today));
+  const buckets = histogram(over);
+  const most = Math.max(...buckets.map((b) => b.count));
+  // Many buckets leave no room to write every limit.
+  const every = Math.ceil(buckets.length / 10);
+  const plural = (n: number) => `${n} week${n === 1 ? '' : 's'}`;
+  return (
+    <section className="histogram" aria-labelledby="histogram">
+      <h2 id="histogram">Weeks by distance</h2>
+      <p className="sum">{over.length ? plural(over.length) : 'No full weeks in this period'}{over.length < weeks.length && ' · this week isn’t counted yet'}</p>
+      {over.length > 0 && (
+        <ol>
+          {buckets.map(({ from, count }, i) => (
+            <li key={from} aria-label={`${from} to ${from + BUCKET} km: ${plural(count)}`}>
+              <div className="column" aria-hidden="true">{count > 0 && <><b>{count}</b><i style={{ height: `${(count / most) * 100}%` }} /></>}</div>
+              {i % every === 0 && <span className="limit" aria-hidden="true">{from}</span>}
+              {i === buckets.length - 1 && <span className="limit last" aria-hidden="true">{from + BUCKET} km</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImport }: {
   state: AppState; runs: PlacedRun[]; today: string; onBack: () => void; onWeek: (date: string) => void; onHeart: () => void; onImport: () => void;
 }) {
@@ -279,6 +306,7 @@ export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImp
               {run && <button className="btn" disabled={index >= points.length - 1} onClick={() => step(1)}>Later run</button>}
             </div>
           </section>
+          <Histogram weeks={distancesIn(all.week, view)} today={today} />
         </>
       )}
     </main>

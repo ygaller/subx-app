@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseLabels, clampView, dateMarks, dayOf, distanceAxis, distances, limitsOf, nearest, pan, periodFor, periodText, scoreAxis, startView, trend, zoom } from '../src/shared/timeline.ts';
+import { chooseLabels, clampView, dateMarks, dayOf, distanceAxis, distances, histogram, limitsOf, nearest, pan, periodFor, periodText, scoreAxis, startView, trend, zoom } from '../src/shared/timeline.ts';
 
 const d = (date: string) => dayOf(date);
 const limits = { from: d('2024-01-01'), to: d('2027-01-01') };
@@ -133,6 +133,12 @@ describe('distance', () => {
     expect(text('2026-12-20', '2026-12-27', 'week')).toMatch(/^20 ?– ?26 Dec 2026$/);
     expect(text('2026-12-27', '2027-01-03', 'week')).toMatch(/^27 Dec 2026 – 2 Jan 2027$/);
     expect(text('2026-12-01', '2027-01-01', 'month')).toBe('Dec 2026');
+  });
+  it('counts weeks in steps of 10 km, with the round number in the higher one', () => {
+    const weeks = (...kms: number[]) => kms.map((km, i) => ({ day: i * 7, end: i * 7 + 7, km }));
+    expect(histogram(weeks(20, 10, 19.99, 45, 29.9))).toEqual([{ from: 10, count: 2 }, { from: 20, count: 2 }, { from: 30, count: 0 }, { from: 40, count: 1 }]);
+    expect(histogram(weeks(0, 9.99))).toEqual([{ from: 0, count: 2 }]);
+    expect(histogram([])).toEqual([]);
   });
   it('ends the axis at the most kilometres, without crowding it', () => {
     expect(distanceAxis(62.4)).toEqual([0, 20, 40, 62.4]);
