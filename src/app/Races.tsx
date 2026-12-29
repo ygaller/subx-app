@@ -140,7 +140,7 @@ function Search({ today, onPick, onOwn, onCancel }: { today: string; onPick: (ra
   );
 }
 
-export function Races({ plan, today, onBack }: { plan: Plan; today: string; onBack: () => void }) {
+export function Races({ plan, local, today, onBack }: { plan: Plan; /** The race lists need an account. */ local: boolean; today: string; onBack: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [step, setStep] = useState<'closed' | 'search' | Draft>('closed');
   useEffect(() => { if (step !== 'closed' && !dialog.current!.open) dialog.current!.showModal(); }, [step]);
@@ -167,7 +167,7 @@ export function Races({ plan, today, onBack }: { plan: Plan; today: string; onBa
   return (
     <main className="settings">
       <div className="bar"><IconButton icon="prev" label="Back" onClick={onBack} /><h1>Races</h1>
-        <button className="btn main-btn" onClick={() => setStep('search')}>Add race</button>
+        <button className="btn main-btn" onClick={() => setStep(local ? empty() : 'search')}>Add race</button>
       </div>
       {coming.length ? rows(coming) : <div className="none"><h2>No upcoming races</h2><p>Add the race you’re training for to see how many weeks are left.</p></div>}
       {past.length > 0 && <><h2 className="group">Past races</h2>{rows(past)}</>}

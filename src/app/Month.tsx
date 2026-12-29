@@ -89,7 +89,7 @@ export function Month({ state, runs, month, today, now, selected, onMonth, onSel
         <Header state={state} now={now} title={name} count={count} totals={runTotal(ran)} unit="month" view="month"
           onPrev={onPrev} onNext={onNext}
           onCurrent={month === current ? undefined : () => onMonth(current)}
-          onView={onWeek} onRaces={onRaces} onPerformance={onPerformance} onSettings={onSettings} />
+          onView={onWeek} onRaces={onRaces} onPerformance={onPerformance} onImport={onImport} onSettings={onSettings} />
         <RunLoader state={state} earliest={!onPrev} onImport={onImport} />
         <Swipe onPrev={onPrev} onNext={onNext}>
           <div className="grid">

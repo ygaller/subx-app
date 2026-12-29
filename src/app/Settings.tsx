@@ -26,7 +26,7 @@ function zonesByRegion(current: string): [string, { zone: string; label: string 
   return [...regions];
 }
 
-export function Settings({ plan, section, onBack, onPrivacy }: { plan: Plan; /** Where to start. */ section?: string; onBack: () => void; onPrivacy: () => void }) {
+export function Settings({ plan, local, section, onBack, onPrivacy }: { plan: Plan; /** Without an account, so without a coach. */ local: boolean; /** Where to start. */ section?: string; onBack: () => void; onPrivacy: () => void }) {
   const [theme, choose] = useState(getTheme);
   const [palette, choosePalette] = useState(getPalette);
   const zone = plan.settings.timeZone ?? DEVICE_ZONE;
@@ -37,10 +37,9 @@ export function Settings({ plan, section, onBack, onPrivacy }: { plan: Plan; /**
   return (
     <main className="settings">
       <div className="bar"><IconButton icon="prev" label="Back to week" onClick={onBack} /><h1>Settings</h1></div>
-      <AlertSettings plan={plan} />
-      <TrainingSettings plan={plan} />
+      {local ? <h2 className="group">Training</h2> : <><AlertSettings plan={plan} /><TrainingSettings plan={plan} /></>}
       <HeartSettings plan={plan} />
-      <RunSettings />
+      <RunSettings local={local} />
       <h2 className="group">Display</h2>
       <div className="field">
         <label htmlFor="theme">Appearance</label>
@@ -61,7 +60,7 @@ export function Settings({ plan, section, onBack, onPrivacy }: { plan: Plan; /**
         </select>
       </div>
       <div className="field">
-        <div><label htmlFor="zone">Time zone</label><p>Decides which day is today. Your workouts keep the coach’s dates.</p></div>
+        <div><label htmlFor="zone">Time zone</label><p>Decides which day is today.{!local && ' Your workouts keep the coach’s dates.'}</p></div>
         <select id="zone" value={zone} onChange={(e) => saveZone(e.target.value)}>
           {regions.map(([region, zones]) => (
             <optgroup key={region} label={region}>{zones.map((z) => <option key={z.zone} value={z.zone}>{z.label}</option>)}</optgroup>
@@ -69,11 +68,10 @@ export function Settings({ plan, section, onBack, onPrivacy }: { plan: Plan; /**
         </select>
         {zone !== DEVICE_ZONE && <button className="btn" onClick={() => saveZone(DEVICE_ZONE)}>Use this device’s time zone</button>}
       </div>
-      <h2 className="group">Calendar</h2>
-      <CalendarSettings />
-      <AccountSettings onPrivacy={onPrivacy} />
+      {!local && <><h2 className="group">Calendar</h2><CalendarSettings /></>}
+      <AccountSettings local={local} onPrivacy={onPrivacy} />
       {!installed && (
-        <div className="field"><div><strong>Install the app</strong><p>On Android, open the Chrome menu and choose Add to Home screen.</p></div></div>
+        <div className="field"><div><strong>Install the app</strong><p>On Android, open the Chrome menu and choose Add to Home screen. On an iPhone, choose Share, then Add to Home Screen.</p>{local && <p>This also makes it less likely that the browser deletes your runs. On an iPhone the installed app starts empty, so save a backup first and restore it there.</p>}</div></div>
       )}
     </main>
   );

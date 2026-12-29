@@ -199,6 +199,18 @@ a{color:var(--link)}
 .sign-in .promise{color:var(--ink);font-size:1.0625rem}
 .sign-in .btn{padding:0 1.5rem;justify-self:start}
 .sign-in .foot{border-top:1px solid var(--line);padding-top:1rem;width:100%;font-size:.9375rem}
+.ways{display:grid;gap:.75rem;width:100%}
+.sign-in .ways .btn{display:grid;gap:.125rem;justify-items:start;justify-self:stretch;text-align:start;padding:1rem}
+.ways span{color:var(--quiet);font-weight:400}
+.sign-in h2{font-size:1.125rem;margin-top:.75rem}
+.sign-in ol{margin:0;padding-inline-start:1.25rem;color:var(--quiet)}
+.sign-in .file{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem 1rem;width:100%}
+.sign-in .file p{flex-basis:100%;min-height:0}
+.sign-in .file p:empty{display:none}
+.sign-in .file label{margin:0}
+.sign-in .file select{min-height:44px;border:1px solid var(--edge);border-radius:8px;background:var(--surface);padding:0 .5rem}
+.sign-in .kept{display:grid;gap:.75rem;border-top:1px solid var(--line);padding-top:1rem;width:100%}
+.sign-in .kept .nav{flex-wrap:wrap;gap:.5rem}
 .sign-in .told{padding:.75rem 1rem;border-inline-start:4px solid var(--alert);background:var(--surface);color:var(--ink)}
 .group{font-size:1.125rem;margin:2.5rem 0 .75rem}
 .group:first-of-type{margin-top:.5rem}

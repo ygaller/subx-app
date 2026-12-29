@@ -32,8 +32,8 @@ export function RunRow({ run, today, settings }: { run: PlacedRun; today: string
 }
 
 /** Loading the runs, until sub-x has no more. At the start of what there is, the way to add older ones. */
-export function RunLoader({ state: { show, runs, loadingRuns, offline }, earliest, onImport }: { state: Pick<AppState, 'show' | 'runs' | 'loadingRuns' | 'offline'>; earliest: boolean; onImport: () => void }) {
-  if (show === 'plan') return null;
+export function RunLoader({ state: { local, show, runs, loadingRuns, offline }, earliest, onImport }: { state: Pick<AppState, 'local' | 'show' | 'runs' | 'loadingRuns' | 'offline'>; earliest: boolean; onImport: () => void }) {
+  if (local || show === 'plan') return null;
   if (runs.complete) {
     return earliest && !runs.imported.length ? (
       <div className="loader"><p>These are all the runs sub-x has.</p><button className="btn" onClick={onImport}>Add older runs</button></div>

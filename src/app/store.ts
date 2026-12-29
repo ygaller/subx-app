@@ -1,9 +1,11 @@
 import type { Plan, Race, RaceList, Run, StateChange } from '../shared/api.ts';
+import { type Backup, joinRuns, MAX_RACES, putRaces, readBackup, writeBackup } from '../shared/backup.ts';
 import { addDays, localDate } from '../shared/dates.ts';
 import { type FileProblem, readGarminFile } from '../shared/garminFile.ts';
-import { mergeRuns, type PlacedRun } from '../shared/runs.ts';
+import { mergeRuns, type PlacedRun, runCount } from '../shared/runs.ts';
 import type { Choices, RunType } from '../shared/runType.ts';
 import { applyQueue } from './queue.ts';
+import type { Outcome } from './GarminFile.tsx';
 import { silence, turnOff } from './notifications.ts';
 import { send, signedRequest } from './request.ts';
 import { endSession, isSignedIn, SessionError, signIn } from './session.ts';
@@ -30,6 +32,8 @@ export interface SavedRuns {
 
 export interface AppState {
   phase: Phase;
+  /** Used without an account. The plan then holds only races and settings, and nothing is sent anywhere. */
+  local: boolean;
   plan: Plan | null;
   offline: boolean;
   refreshing: boolean;
@@ -53,6 +57,10 @@ const ACCOUNT = 'account-v1';
 const RUNS = 'runs-v1';
 const SHOW = 'show-v1';
 const TYPES = 'types-v1';
+/** Races and settings of someone without an account. While it exists, the app is used that way. */
+const LOCAL = 'local-v1';
+/** Races and settings that stayed with the runs when an account left this device, and whose they are. */
+const KEPT = 'kept-v1';
 const STALE = 10 * 60_000;
 const NO_RUNS: SavedRuns = { runs: [], imported: [], loadedFrom: null, checkedTo: null, checkedAt: 0, complete: false };
 
@@ -79,14 +87,21 @@ function setAccount(account: string | null) {
   else localStorage.removeItem(ACCOUNT);
 }
 
-let saved = read<Plan | null>(PLAN, null);
+type Own = Pick<Plan, 'races' | 'settings'>;
+type Kept = Own & { account: string | null };
+const own = ({ races, settings }: Own): Own => ({ races, settings });
+const localPlan = (data: Own): Plan => ({ ...own(data), workouts: [], removed: [], trackedFrom: null, sync: { lastSuccess: null, error: null, errorSince: null } });
+const readLocal = () => { const data = read<Own | null>(LOCAL, null); return data && localPlan(data); };
+
+const localAtStart = readLocal();
+let saved = localAtStart ?? read<Plan | null>(PLAN, null);
 // Saved by a version without races.
 if (saved) saved.races ??= [];
 let queue = read<StateChange[]>(QUEUE, []);
 let state: AppState = {
-  phase: saved ? 'ready' : 'loading',
+  phase: saved ? 'ready' : 'loading', local: Boolean(localAtStart),
   plan: saved && applyQueue(saved, queue),
-  show: read<Show>(SHOW, 'plan'), runs: read(RUNS, NO_RUNS), types: read<Choices>(TYPES, {}), loadingRuns: null,
+  show: localAtStart ? 'garmin' : read<Show>(SHOW, 'plan'), runs: read(RUNS, NO_RUNS), types: read<Choices>(TYPES, {}), loadingRuns: null,
   offline: false, refreshing: false, sending: null, told: '', notice: '',
 };
 const listeners = new Set<() => void>();
@@ -111,10 +126,12 @@ export function notify(notice: string) {
 
 const ENDED = 'Your session ended, which happens when your sub-x password changes. Sign in again to update your plan. Your ticks are safe.';
 const DELETED = 'Your data was deleted from this app.';
+const INTERRUPTED = 'You were signed out while the file was read. Try again.';
+const NO_ROOM = 'This device has no room to save that.';
 
 /** Null means there was no connection, or nobody is signed in any more. */
 async function api(method: string, path: string, body?: unknown): Promise<Response | null> {
-  if (replaced()) return null;
+  if (state.local || replaced()) return null;
   try {
     const res = await signedRequest(method, path, body);
     if (replaced()) return null;
@@ -123,7 +140,6 @@ async function api(method: string, path: string, body?: unknown): Promise<Respon
     // Deleted here or on another device.
     if (res.status === 410) {
       dropQueue();
-      dropTypes();
       await leave(DELETED);
     }
     return res;
@@ -142,22 +158,27 @@ function dropQueue() {
   localStorage.removeItem(QUEUE);
 }
 
-/** Not when a session ends by itself, because the same runs come back with the same account. */
-function dropTypes() {
-  localStorage.removeItem(TYPES);
-  update({ types: {} });
+/** Whether this device holds something that can't be shown to whoever comes next. */
+export const hasRuns = ({ runs, types }: Pick<AppState, 'runs' | 'types'>) => runs.runs.length > 0 || runs.imported.length > 0 || Object.keys(types).length > 0;
+
+/** Only when the runner asks for it. */
+function dropRuns() {
+  for (const key of [RUNS, TYPES, KEPT]) localStorage.removeItem(key);
+  update({ runs: NO_RUNS, types: {} });
 }
 
-/** Shows the sign-in screen and removes the saved plan. Changes still waiting are kept for the same account. */
-async function leave(told: string) {
+/** Shows the first screen and removes the saved plan. The runs stay, and so do changes still waiting for the same account. */
+async function leave(told: string, leaving: string | null = null) {
   // A signed-out device must not keep showing the plan in notifications.
   await silence().catch(() => {});
   await endSession();
+  const kept = saved && hasRuns(state) ? { ...own(saved), account: mine ?? leaving } satisfies Kept : null;
   saved = null;
+  // First, because it makes room.
   localStorage.removeItem(PLAN);
-  localStorage.removeItem(RUNS);
+  if (kept) write(KEPT, kept);
   if (location.hash && location.hash !== '#privacy') location.hash = '';
-  update({ phase: 'signed-out', plan: null, runs: NO_RUNS, told });
+  update({ phase: 'signed-out', plan: null, told });
 }
 
 // One at a time, so a plan read before a tick was sent can't overwrite it.
@@ -195,6 +216,7 @@ const loadPlan = () => inOrder(async () => {
 
 /** Shows the server's copy, then checks sub-x if that copy is old. */
 export async function open() {
+  if (state.local) return;
   if (!(await isSignedIn())) return leave('');
   if (!(await loadPlan())) return;
   if (Date.now() - (saved?.sync.lastSuccess ?? 0) > STALE) await refresh(false);
@@ -208,7 +230,7 @@ const RESULTS: Record<string, string> = {
 };
 
 export async function refresh(byHand = true) {
-  if (state.refreshing) return;
+  if (state.refreshing || state.local) return;
   update({ refreshing: true });
   const newest = () => Math.max(0, ...(saved?.workouts.map((w) => w.change?.at ?? 0) ?? []), ...(saved?.removed.map((r) => r.at) ?? []));
   const before = newest();
@@ -273,7 +295,7 @@ const tomorrow = () => addDays(localDate(new Date(), zoneOf(saved!)), 1);
 /** Looks for new runs, if the runner has loaded theirs and is showing them. */
 async function refreshRuns(wanted = state.show !== 'plan') {
   const { checkedTo, loadedFrom } = state.runs;
-  if (!saved || !checkedTo || !loadedFrom || !wanted || state.loadingRuns || state.phase !== 'ready') return;
+  if (!saved || state.local || !checkedTo || !loadedFrom || !wanted || state.loadingRuns || state.phase !== 'ready') return;
   const end = tomorrow();
   let from = addDays(checkedTo, -AGAIN);
   if (from < loadedFrom) from = loadedFrom;
@@ -289,7 +311,7 @@ async function refreshRuns(wanted = state.show !== 'plan') {
 
 /** Loads everything sub-x has, newest first. Continues where an earlier attempt stopped. */
 export async function loadAllRuns() {
-  if (state.loadingRuns || !saved) return;
+  if (state.loadingRuns || !saved || state.local) return;
   await refreshRuns(true);
   let problem = '';
   while (!state.runs.complete && !problem && saved) {
@@ -328,6 +350,8 @@ export function chooseType(run: PlacedRun, type: RunType | null) {
 }
 
 export function setShow(show: Show) {
+  // Without a coach there is nothing else to show.
+  if (state.local) return;
   write(SHOW, show);
   update({ show });
   if (Date.now() - state.runs.checkedAt > STALE) void refreshRuns();
@@ -339,16 +363,28 @@ const FILE_PROBLEMS: Record<FileProblem, string> = {
   'no-runs': 'There are no runs in this file.',
 };
 
+/** Without this, the browser may delete the only copy when it needs room. It can still refuse. */
+const protect = () => void navigator.storage?.persist?.().catch(() => {});
+
 /** Reads a file on this device. It is never sent anywhere. */
-export async function importRuns(file: File, unit: 'km' | 'mi'): Promise<{ problem: string } | { done: string }> {
+export async function importRuns(file: File, unit: 'km' | 'mi'): Promise<Outcome> {
   if (file.size > 20_000_000) return { problem: FILE_PROBLEMS.columns };
+  const { phase, runs: before } = state;
   const result = readGarminFile(await file.text().catch(() => ''), unit);
   if ('problem' in result) return { problem: FILE_PROBLEMS[result.problem] };
-  if (!saved) return { problem: '' };
+  // Signed in or out meanwhile, so the runs would end up in the wrong place.
+  if (state.phase !== phase) return { problem: INTERRUPTED };
+  // Someone new starts here, once their file turns out to be good.
+  const fresh = !saved;
   const known = new Map(state.runs.imported.map((r) => [r.id, r]));
   const added = result.runs.filter((r) => !known.has(r.id)).length;
   for (const r of result.runs) known.set(r.id, r);
-  if (!saveRuns({ imported: [...known.values()].sort((a, b) => a.start - b.start) })) return { problem: 'This device has no room for these runs.' };
+  if (!saveRuns({ imported: [...known.values()].sort((a, b) => a.start - b.start) })) return { problem: NO_ROOM };
+  if (fresh && !startLocal(FRESH)) {
+    saveRuns(before);
+    return { problem: NO_ROOM };
+  }
+  protect();
   const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
   return { done: [
     `${count(added, 'run')} added`, result.runs.length > added && `${result.runs.length - added} already here`,
@@ -396,8 +432,25 @@ export async function markSeen(key: string, at: number) {
   await loadPlan();
 }
 
+/** Returns whether there was room. */
+function saveLocal(data: Own): boolean {
+  try {
+    write(LOCAL, own(data));
+  } catch {
+    return false;
+  }
+  saved = localPlan(data);
+  show();
+  return true;
+}
+
 /** Returns whether the change was saved. */
 export async function saveSettings(change: Partial<Plan['settings']>, done: string): Promise<boolean> {
+  if (state.local) {
+    const ok = saveLocal({ ...saved!, settings: { ...saved!.settings, ...change } });
+    notify(ok ? done : NO_ROOM);
+    return ok;
+  }
   const res = await api('PUT', 'settings', change);
   if (!res?.ok) {
     notify(res ? 'That couldn’t be saved. Try again.' : 'You’re offline. Try again when you’re connected.');
@@ -413,20 +466,28 @@ async function changeRace(method: 'PUT' | 'DELETE', id: string, body?: Omit<Race
   if (!res) return 'You’re offline. Try again when you’re connected.';
   if (!res.ok) {
     const { error } = (await res.json().catch(() => ({}))) as { error?: string };
-    return error === 'too-many' ? 'You have 100 races. Delete one you don’t need first.' : 'That couldn’t be saved. Check the details and try again.';
+    return error === 'too-many' ? TOO_MANY : 'That couldn’t be saved. Check the details and try again.';
   }
   await loadPlan();
   return '';
 }
 
+const today = () => localDate(new Date(), zoneOf(saved!));
+const TOO_MANY = 'You have 100 races. Delete one you don’t need first.';
+function changeLocalRaces(change: (races: Race[]) => Race[]): string {
+  const races = change(saved!.races);
+  if (races.length > MAX_RACES) return TOO_MANY;
+  return saveLocal({ ...saved!, races }) ? '' : NO_ROOM;
+}
+
 /** Both return what went wrong, or an empty string. */
 export async function saveRace({ id, ...race }: Race): Promise<string> {
-  const problem = await changeRace('PUT', id, race);
+  const problem = state.local ? changeLocalRaces((races) => putRaces(races, [{ id, ...race }], today())) : await changeRace('PUT', id, race);
   if (!problem) notify('Race saved');
   return problem;
 }
 export async function deleteRace(id: string): Promise<string> {
-  const problem = await changeRace('DELETE', id);
+  const problem = state.local ? changeLocalRaces((races) => races.filter((r) => r.id !== id)) : await changeRace('DELETE', id);
   if (!problem) notify('Race deleted');
   return problem;
 }
@@ -442,27 +503,32 @@ const PROBLEMS: Record<string, string> = {
   rejected: 'sub-x rejected that email or password. Use the same login as on sub-x’s own site.',
   'too-many': 'Too many attempts. Wait a few minutes and try again.',
 };
+const SOMEONE_ELSE = 'This device still has runs from another account. Remove them below, then sign in.';
 
 /** Signs in. Returns what went wrong, or an empty string. */
 export async function enter(email: string, password: string): Promise<string> {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  let mixed = false;
   try {
     await signIn(email, password, async (token, account) => {
+      const previous = localStorage.getItem(ACCOUNT);
+      // Two people's runs must never be mixed, and only the runner may remove them.
+      mixed = hasRuns(state) && (previous ?? read<Kept | null>(KEPT, null)?.account) !== account;
+      if (mixed) throw new SessionError('failed');
       const res = await send(token, 'POST', 'start', { timeZone }).catch(() => { throw new SessionError('offline'); });
       if (!res.ok) throw new SessionError('failed');
       // Someone else's changes must never be sent to this account.
-      const previous = localStorage.getItem(ACCOUNT);
       if (previous !== account) {
         saved = null;
         localStorage.removeItem(PLAN);
-        localStorage.removeItem(RUNS);
-        update({ runs: NO_RUNS });
         dropQueue();
-        dropTypes();
       }
+      if (!hasRuns(state)) dropRuns();
+      localStorage.removeItem(KEPT);
       setAccount(account);
     });
   } catch (e) {
+    if (mixed) return SOMEONE_ELSE;
     return PROBLEMS[e instanceof SessionError ? e.problem : ''] ?? 'Something went wrong. Try again in a minute.';
   }
   update({ phase: 'loading', told: '' });
@@ -470,24 +536,96 @@ export async function enter(email: string, password: string): Promise<string> {
   return '';
 }
 
-export async function signOut() {
+export async function signOut(keepRuns: boolean) {
   await inOrder(sendQueue);
   if (state.phase === 'signed-out') return;
   if (queue.length) return notify('You have changes that aren’t saved yet. Connect to the internet, then sign out.');
   await turnOff().catch(() => {});
-  dropTypes();
+  if (!keepRuns) dropRuns();
+  const account = mine;
   setAccount(null);
-  await leave('');
+  await leave('', account);
 }
 
 export async function deleteData() {
   const res = await inOrder(() => api('DELETE', 'data'));
   if (!res) return notify('You need a connection to delete your data');
-  if (!res.ok) return res.status === 410 ? undefined : notify('That didn’t work. Your data is still there. Try again.');
+  // Already deleted on another device. What is on this one still has to go.
+  if (!res.ok && res.status !== 410) return notify('That didn’t work. Your data is still there. Try again.');
   dropQueue();
-  dropTypes();
+  dropRuns();
   setAccount(null);
   await leave(DELETED);
+}
+
+const FRESH: Own = { races: [], settings: { timeZone: null, weekStart: 0, checks: '3', thresholdPace: null, loadOff: false, restingHeartRate: null, maxHeartRate: null } };
+/** Starts using the app without an account. Returns whether there was room. */
+function startLocal(data: Own): boolean {
+  if (!saveLocal(data)) return false;
+  localStorage.removeItem(KEPT);
+  if (location.hash) location.hash = '';
+  update({ phase: 'ready', local: true, show: 'garmin', offline: false, told: '' });
+  return true;
+}
+
+export const startWithFile = importRuns;
+export const startWithBackup = restoreBackup;
+export function useKept() {
+  if (!startLocal(read<Own>(KEPT, FRESH))) notify(NO_ROOM);
+  protect();
+}
+export function removeKept() {
+  dropRuns();
+  update({ told: '' });
+}
+
+export async function deleteLocal() {
+  dropRuns();
+  dropQueue();
+  localStorage.removeItem(LOCAL);
+  setAccount(null);
+  saved = null;
+  location.hash = '';
+  update({ phase: 'signed-out', local: false, plan: null, show: read<Show>(SHOW, 'plan'), told: DELETED });
+}
+
+export function saveBackup() {
+  const { runs, imported } = state.runs;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([writeBackup({ runs, imported, types: state.types, ...own(saved!) })], { type: 'application/json' }));
+  link.download = `running-backup-${today()}.json`;
+  link.click();
+  // Some browsers read it only after a moment.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+/** Adds what the file has to what is here. With an account, its races and settings are left as they are. */
+export async function restoreBackup(file: File): Promise<Outcome> {
+  const { phase } = state;
+  const backup: Backup | null = file.size > 20_000_000 ? null : readBackup(await file.text().catch(() => ''));
+  if (!backup) return { problem: 'This isn’t a backup from this app, or it’s damaged.' };
+  if (state.phase !== phase) return { problem: INTERRUPTED };
+  const [fresh, before] = [!saved, state.runs];
+  const base = saved ?? localPlan(FRESH);
+  const races = putRaces(base.races, backup.races, localDate(new Date(), zoneOf(base)));
+  if ((fresh || state.local) && races.length > MAX_RACES) return { problem: 'Together with the races here, that’s more than 100. Delete some first.' };
+  if (!saveRuns({ runs: joinRuns(before.runs, backup.runs), imported: joinRuns(before.imported, backup.imported) })) return { problem: NO_ROOM };
+  const types = { ...state.types, ...backup.types };
+  const rates = backup.settings.restingHeartRate ? backup.settings : base.settings;
+  const settings = { ...base.settings, ...(fresh ? backup.settings : {}), restingHeartRate: rates.restingHeartRate, maxHeartRate: rates.maxHeartRate };
+  try {
+    write(TYPES, types);
+    if (fresh ? !startLocal({ races, settings }) : state.local && !saveLocal({ races, settings })) throw new Error('full');
+  } catch {
+    // All or nothing, so that it can be tried again.
+    write(TYPES, state.types);
+    saveRuns(before);
+    return { problem: NO_ROOM };
+  }
+  update({ types });
+  protect();
+  const count = state.runs.runs.length + state.runs.imported.length - before.runs.length - before.imported.length;
+  return { done: count ? `Restored. ${runCount(count)} added.` : 'Restored. Its runs were already here.' };
 }
 
 export function start() {
@@ -495,6 +633,9 @@ export function start() {
   addEventListener('storage', (e) => {
     // Another tab loaded or imported runs. Without them, this tab would later save over them.
     if (replaced()) return;
+    // Another tab started or stopped using the app without an account.
+    if (e.key === LOCAL && Boolean(e.newValue) !== state.local) return location.reload();
+    if (e.key === LOCAL) { saved = readLocal(); show(); }
     if (e.key === RUNS) update({ runs: read(RUNS, NO_RUNS) });
     if (e.key === TYPES) update({ types: read<Choices>(TYPES, {}) });
   });
