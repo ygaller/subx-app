@@ -45,9 +45,12 @@ async function device(browser: Browser) {
   });
   await page.goto('/');
   const signIn = async (name: string, password = PASSWORD) => {
+    const choice = page.getByRole('button', { name: /^Sign in with sub-x/ });
+    await choice.or(page.getByLabel('Email')).first().waitFor();
+    if (await choice.isVisible()) await choice.click();
     await page.getByLabel('Email').fill(`${name}@example.com`);
     await page.getByLabel('Password').fill(password);
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   };
   return { context, page, google, own, problems, signIn };
 }
@@ -90,6 +93,7 @@ test('sign in, tick, work offline and share with a second device', async ({ brow
 
 test('a wrong password is explained and cleared', async ({ browser }) => {
   const { page, signIn } = await device(browser);
+  await page.getByRole('button', { name: /^Sign in with sub-x/ }).click();
   await expect(page.getByText('Your password goes directly to sub-x’s sign-in service, run by Google. This app never stores it.')).toBeVisible();
   await page.screenshot({ path: 'test-results/pictures/sign-in.png' });
   await signIn(newName(), 'wrong');
@@ -100,7 +104,7 @@ test('a wrong password is explained and cleared', async ({ browser }) => {
   await expect(page.getByRole('heading', { name: 'Never stored' })).toBeVisible();
   await page.screenshot({ path: 'test-results/pictures/privacy.png', fullPage: true });
   await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByLabel('Password')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Sign in with sub-x/ })).toBeVisible();
 });
 
 test('refresh, then sign out', async ({ browser }) => {
@@ -112,10 +116,10 @@ test('refresh, then sign out', async ({ browser }) => {
   await expect(page.getByRole('status')).toContainText('Already checked in the last minute');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByLabel('Password')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Sign in with sub-x/ })).toBeVisible();
   expect(await page.evaluate(() => [localStorage.getItem('plan-v1'), localStorage.getItem('account-v1')])).toEqual([null, null]);
   await page.reload();
-  await expect(page.getByLabel('Password')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Sign in with sub-x/ })).toBeVisible();
   expect(problems).toEqual([]);
 });
 
@@ -150,6 +154,59 @@ test('when the session ends, waiting ticks survive for the same person only', as
   await expect(tick(page, 'Zones')).toHaveAttribute('aria-pressed', 'false');
   expect(own.join('\n')).not.toContain(name);
   await context.close();
+});
+
+const RUN = { id: 'mine', name: 'Morning', start: 1_790_000_000, offset: 0, meters: 5000, seconds: 1500, heartRate: 150, maxHeartRate: 170 };
+const putRuns = (page: Page) => page.evaluate((r) => {
+  localStorage.setItem('runs-v1', JSON.stringify({ runs: [], imported: [r], loadedFrom: null, checkedTo: null, checkedAt: 0, complete: false }));
+  localStorage.setItem('types-v1', '{"mine":"long"}');
+}, RUN);
+const ids = (page: Page) => page.evaluate(() => (JSON.parse(localStorage.getItem('runs-v1') ?? '{"imported":[]}') as { imported: { id: string }[] }).imported.map((r) => r.id));
+
+for (const how of ['the session ends', 'the runner signs out and keeps them']) {
+  test(`runs stay when ${how}, for the same person only`, async ({ browser }) => {
+    const { page, google, signIn, name, problems } = await signedIn(browser);
+    await putRuns(page);
+    if (how === 'the session ends') {
+      google.ended = true;
+      await page.reload();
+      await expect(page.getByRole('status').first()).toContainText('Your session ended');
+      google.ended = false;
+    } else {
+      await page.reload();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('button', { name: 'Sign out' }).first().click();
+      await page.getByRole('button', { name: 'Sign out and keep them' }).click();
+    }
+    const kept = page.getByRole('region', { name: 'Runs on this device' });
+    await expect(kept).toBeVisible();
+    // Also after opening the app again.
+    await page.reload();
+    await expect(kept).toBeVisible();
+    await signIn(newName());
+    await expect(page.locator('#error')).toContainText('runs from another account');
+    expect(await ids(page)).toEqual(['mine']);
+
+    await signIn(name);
+    await row(page, 'Zones').waitFor();
+    expect(await ids(page)).toEqual(['mine']);
+    expect(await page.evaluate(() => [localStorage.getItem('types-v1'), localStorage.getItem('kept-v1')])).toEqual(['{"mine":"long"}', null]);
+    expect(problems).toEqual([]);
+  });
+}
+
+test('deleting data removes the runs here, and leaves those on other devices', async ({ browser }) => {
+  const { page, name } = await signedIn(browser);
+  const other = await signedIn(browser, name);
+  for (const p of [page, other.page]) { await putRuns(p); await p.reload(); await row(p, 'Zones').waitFor(); }
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete my data' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete my data' }).click();
+  await expect(page.getByRole('status').first()).toContainText('Your data was deleted');
+  expect(await ids(page)).toEqual([]);
+  await other.page.reload();
+  await expect(other.page.getByRole('status').first()).toContainText('Your data was deleted');
+  expect(await ids(other.page)).toEqual(['mine']);
 });
 
 test('deleting data signs out every device', async ({ browser }) => {
@@ -252,7 +309,7 @@ test('a forgotten tab can’t bring one person’s plan to the next', async ({ b
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await page.getByLabel('Email').waitFor();
+  await page.getByRole('button', { name: /^Sign in with sub-x/ }).waitFor();
   const next = newName();
   await signIn(next);
   await row(page, 'Zones').waitFor();

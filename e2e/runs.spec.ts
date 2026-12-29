@@ -142,10 +142,10 @@ test('import older runs', async ({ page }) => {
   // The last one is also in sub-x, a few seconds and meters apart.
   const csv = `Activity Type,Date,Title,Distance,Time,Avg HR\nRunning,${old} 07:00:00,"First, long ago",10.00,00:50:00,150\nWalking,${old} 09:00:00,Walk,2.00,00:30:00,90\nRunning,${addDays(sunday, 2)} 06:30:20,Copy,12.30,01:02:10,152\n`;
   await pick(csv);
-  await expect(page.locator('.result')).toHaveText('2 runs added, 1 other activity skipped');
+  await expect(page.locator('.result').first()).toHaveText('2 runs added, 1 other activity skipped');
   await picture(page, 'import-done');
   await pick(csv);
-  await expect(page.locator('.result')).toHaveText('0 runs added, 2 already here, 1 other activity skipped');
+  await expect(page.locator('.result').first()).toHaveText('0 runs added, 2 already here, 1 other activity skipped');
   expect(sent).toEqual([]);
 
   await page.getByRole('button', { name: 'Back to week' }).click();
@@ -189,13 +189,19 @@ test('a notification about the plan shows the plan', async ({ page }) => {
   await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('signing out removes the runs', async ({ page }) => {
+test('signing out asks whether the runs stay', async ({ page }) => {
   await savedRuns(page);
   await show(page, { path: '/#settings' });
-  await page.evaluate(() => localStorage.setItem('account-v1', localStorage.getItem('account-v1') ?? ''));
+  const dialog = page.getByRole('dialog', { name: 'Keep your runs on this device?' });
   await page.getByRole('button', { name: 'Sign out' }).first().click();
-  await expect(page.getByRole('heading', { name: 'Sign in with your sub-x account' })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('runs-v1'))).toBeNull();
+  await expect(dialog.getByRole('button', { name: 'Sign out and keep them' })).toBeFocused();
+  await picture(page, 'sign-out');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.settings')).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).first().click();
+  await dialog.getByRole('button', { name: 'Sign out and remove them' }).click();
+  await expect(page.getByRole('button', { name: /^Sign in with sub-x/ })).toBeVisible();
+  expect(await page.evaluate(() => ['runs-v1', 'types-v1', 'kept-v1', 'plan-v1'].map((k) => localStorage.getItem(k)))).toEqual([null, null, null, null]);
 });
 
 test('enter and remove the heart rates', async ({ page }) => {
@@ -472,15 +478,43 @@ test('correct the type of a run', async ({ page }) => {
   expect(await page.evaluate(() => localStorage.getItem('types-v1'))).toBe('{}');
 });
 
-test('the types you chose are removed when you sign out', async ({ page }) => {
+test('go on without an account after signing out', async ({ page }) => {
+  await savedRuns(page);
+  await show(page, { path: '/#settings' });
+  await page.getByRole('button', { name: 'Sign out' }).first().click();
+  await page.getByRole('button', { name: 'Sign out and keep them' }).click();
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.url().includes('/api/')) sent.push(r.url()); });
+  await page.getByRole('button', { name: 'Use them without an account' }).click();
+  await expect(page.locator('.row.ran')).toHaveCount(3);
+  await expect(page.locator('.week')).not.toContainText('Zones');
+  await page.getByRole('button', { name: 'Races' }).click();
+  await expect(page.locator('.races li')).toHaveCount(plan.races.length);
+  await page.reload();
+  await expect(page.locator('.races li')).toHaveCount(plan.races.length);
+  // The heart rates came along too.
+  await page.goto('/#performance');
+  await expect(page.locator('.dots path').first()).toBeAttached();
+  expect(sent).toEqual([]);
+});
+
+test('the types you chose go or stay with the runs', async ({ page }) => {
   await savedRuns(page, typed);
   await show(page, { path: '/#performance' });
   await page.getByRole('combobox', { name: 'Type of run' }).selectOption('Tempo');
-  expect(await page.evaluate(() => localStorage.getItem('types-v1'))).toBe('{"last":"tempo"}');
+  const types = () => page.evaluate(() => localStorage.getItem('types-v1'));
+  expect(await types()).toBe('{"last":"tempo"}');
   await page.goto('/#settings');
   await page.getByRole('button', { name: 'Sign out' }).first().click();
-  await expect(page.getByRole('heading', { name: 'Sign in with your sub-x account' })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('types-v1'))).toBeNull();
+  await page.getByRole('button', { name: 'Sign out and keep them' }).click();
+  const kept = page.getByRole('region', { name: 'Runs on this device' });
+  await expect(kept).toContainText('Your runs are still on this device');
+  expect(await types()).toBe('{"last":"tempo"}');
+  await picture(page, 'kept');
+  await kept.getByRole('button', { name: 'Remove them' }).click();
+  await kept.getByRole('button', { name: 'Yes, remove them' }).click();
+  await expect(kept).toHaveCount(0);
+  expect(await types()).toBeNull();
 });
 
 test('mouse: wheel, drag and hover', async ({ page, isMobile }) => {

@@ -85,7 +85,7 @@ export function App() {
   useEffect(() => { if (getState().show === 'garmin' && getState().plan && readHash().startsWith('workout/')) replace(''); }, [state.show]);
 
   if (route === 'privacy') return <Privacy onBack={back} />;
-  if (phase === 'signed-out') return <SignIn told={state.told} />;
+  if (phase === 'signed-out') return <><SignIn state={state} /><div className="notice" role="status">{state.notice}</div></>;
   if (!plan) {
     return state.offline
       ? <main className="gate"><h1>You’re offline</h1><p>There’s no saved plan on this device yet. Connect to the internet to load it.</p><button className="btn" onClick={() => void open()}>Try again</button></main>
@@ -93,10 +93,10 @@ export function App() {
   }
 
   const notice = <div className="notice" role="status">{state.notice}</div>;
-  if (route.startsWith('settings')) return <><Settings plan={plan} section={route.split('/')[1]} onBack={back} onPrivacy={() => go('privacy')} />{notice}</>;
+  if (route.startsWith('settings')) return <><Settings plan={plan} local={state.local} section={route.split('/')[1]} onBack={back} onPrivacy={() => go('privacy')} />{notice}</>;
 
   const today = localDate(new Date(now), zone);
-  if (route === 'races') return <><Races plan={plan} today={today} onBack={back} />{notice}</>;
+  if (route === 'races') return <><Races plan={plan} local={state.local} today={today} onBack={back} />{notice}</>;
   const openSection = (section: string) => () => go(`settings/${section}`);
   if (route === 'performance') {
     return (

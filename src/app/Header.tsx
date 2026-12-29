@@ -15,10 +15,11 @@ function Banner({ state, now }: { state: AppState; now: number }) {
 const SHOWS: [Show, string][] = [['plan', 'Coach'], ['garmin', 'Garmin'], ['both', 'Both']];
 
 /** Shared by the week and the month. Without `onPrev` or `onNext` there is nothing more in that direction. */
-export function Header({ state, now, title, count, totals, unit, view, onPrev, onNext, onCurrent, onView, onRaces, onPerformance, onSettings }: {
+export function Header({ state, now, title, count, totals, unit, view, onPrev, onNext, onCurrent, onView, onRaces, onPerformance, onImport, onSettings }: {
   state: AppState; now: number; title: string; count: string; totals?: string; unit: 'week' | 'month'; view: 'week' | 'month';
-  onPrev?: () => void; onNext?: () => void; onCurrent?: () => void; onView: () => void; onRaces: () => void; onPerformance: () => void; onSettings: () => void;
+  onPrev?: () => void; onNext?: () => void; onCurrent?: () => void; onView: () => void; onRaces: () => void; onPerformance: () => void; onImport: () => void; onSettings: () => void;
 }) {
+  const { local } = state;
   const { lastSuccess } = state.plan!.sync;
   const go = (to: 'week' | 'month') => () => { if (to !== view) onView(); };
   return (
@@ -40,22 +41,23 @@ export function Header({ state, now, title, count, totals, unit, view, onPrev, o
           </div>
           <span className="nav">
             {onCurrent && <button className="plain text" onClick={onCurrent}>This {unit}</button>}
-            <IconButton icon="sync" label="Check for updates" className={state.refreshing ? 'spin' : ''} disabled={state.refreshing} onClick={() => void refresh()} />
+            {!local && <IconButton icon="sync" label="Check for updates" className={state.refreshing ? 'spin' : ''} disabled={state.refreshing} onClick={() => void refresh()} />}
             <IconButton icon="settings" label="Settings" onClick={onSettings} />
           </span>
         </div>
-        <div className="switch shows" role="group" aria-label="Show">
+        {!local && <div className="switch shows" role="group" aria-label="Show">
           {SHOWS.map(([show, name]) => <button key={show} aria-pressed={state.show === show} onClick={() => setShow(show)}>{name}</button>)}
-        </div>
+        </div>}
         <div className="foot">
-          <p className="updated">{state.refreshing ? 'Checking sub-x…' : lastSuccess ? `Updated ${ago(lastSuccess, now)}` : 'Not updated yet'}</p>
+          {local ? <button className="plain text" onClick={onImport}>Import runs</button>
+            : <p className="updated">{state.refreshing ? 'Checking sub-x…' : lastSuccess ? `Updated ${ago(lastSuccess, now)}` : 'Not updated yet'}</p>}
           <span className="nav">
             <button className="plain text" onClick={onPerformance}>Performance</button>
             <button className="plain text" onClick={onRaces}>Races</button>
           </span>
         </div>
       </header>
-      <Banner state={state} now={now} />
+      {!local && <Banner state={state} now={now} />}
     </>
   );
 }

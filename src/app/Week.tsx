@@ -76,7 +76,7 @@ export function Week({ state, runs, first, today, now, selected, onWeek, onOpen,
       <Header state={state} now={now} title={weekLabel(first, last)} count={count} totals={[totals && run ? `${totals} planned` : totals, run].filter(Boolean).join(' · ')} unit="week" view="week"
         onPrev={onPrev} onNext={onNext}
         onCurrent={first === current ? undefined : () => onWeek(current)}
-        onView={onMonth} onRaces={onRaces} onPerformance={onPerformance} onSettings={onSettings} />
+        onView={onMonth} onRaces={onRaces} onPerformance={onPerformance} onImport={onImport} onSettings={onSettings} />
       <RunLoader state={state} earliest={!onPrev} onImport={onImport} />
       <Swipe onPrev={onPrev} onNext={onNext}>
         <Countdown plan={plan} first={first} today={today} onRaces={onRaces} />
