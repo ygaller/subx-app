@@ -302,22 +302,38 @@ test('the trend can be turned off, and stays off', async ({ page }) => {
 test('weekly distance lies over the graph, fits the weeks in view, and can be turned off', async ({ page }) => {
   await savedRuns(page, [run('big', -100, 30_000, 330, 150), run('small-1', 0, 8000, 330, 150), run('small-2', 2, 12_500, 330, 150), run('unscored', 3, 4000, 330, null)]);
   await show(page, { path: '/#performance' });
-  const box = page.getByRole('checkbox', { name: 'Weekly distance' });
-  const top = page.locator('.week-mark').last();
+  const box = page.getByRole('checkbox', { name: /^(Weekly|Monthly) distance$/ });
+  const top = page.locator('.km-mark').last();
   await expect(box).toBeChecked();
-  await expect(page.locator('.week-line')).toHaveCount(1);
+  await expect(page.locator('.distance-line')).toHaveCount(1);
   await expect(top).toHaveText('30');
   await expect(summary(page)).toContainText('up to 30 km a week');
   await page.getByRole('button', { name: '3 months' }).click();
   await expect(top).toHaveText('24.5');
   await box.uncheck();
-  await expect(page.locator('.week-line, .week-mark')).toHaveCount(0);
+  await expect(page.locator('.distance-line, .km-mark')).toHaveCount(0);
   await expect(summary(page)).not.toContainText('km');
   await page.reload();
   await expect(box).not.toBeChecked();
   await expect(page.locator('.dots')).toHaveCount(1);
   await box.check();
-  await expect(page.locator('.week-line')).toHaveCount(1);
+  await expect(page.locator('.distance-line')).toHaveCount(1);
+});
+
+test('zooming out changes the distance from weeks to months, and back', async ({ page }) => {
+  await savedRuns(page);
+  await show(page, { path: '/#performance' });
+  const box = (name: string) => page.getByRole('checkbox', { name });
+  await page.getByRole('button', { name: '3 months' }).click();
+  await expect(box('Weekly distance')).toBeChecked();
+  await expect(summary(page)).toContainText('km a week');
+  const zoomOut = page.getByRole('button', { name: 'Zoom out' });
+  while (await zoomOut.isEnabled()) await zoomOut.click();
+  await expect(box('Monthly distance')).toBeChecked();
+  await expect(summary(page)).toContainText('km a month');
+  await box('Monthly distance').uncheck();
+  await page.getByRole('button', { name: '3 months' }).click();
+  await expect(box('Weekly distance')).not.toBeChecked();
 });
 
 test('mouse: wheel, drag and hover', async ({ page, isMobile }) => {

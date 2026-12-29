@@ -3,14 +3,14 @@ import type { Plan, Race } from '../shared/api.ts';
 import { raceDate } from '../shared/format.ts';
 import { performance } from '../shared/performance.ts';
 import { type PlacedRun, runCount } from '../shared/runs.ts';
-import { chooseLabels, clampView, dateMarks, dateOf, dayOf, limitsOf, nearest, pan, scoreAxis, startView, trend, type View, type WeekKm, weekAxis, weeklyKm, weeksIn, zoom } from '../shared/timeline.ts';
+import { chooseLabels, clampView, dateMarks, dateOf, dayOf, type Distance, distanceAxis, distances, distancesIn, limitsOf, nearest, pan, periodFor, scoreAxis, startView, trend, type View, zoom } from '../shared/timeline.ts';
 import { Icon, IconButton } from './parts.tsx';
 import { raceDetails } from './Races.tsx';
 import { RunFacts, RunLoader } from './Runs.tsx';
 import { type AppState, checkRuns } from './store.ts';
 
 const TREND = 'trend-v1';
-const WEEKLY = 'weekly-v1';
+const DISTANCE = 'weekly-v1';
 const PRESETS = [['3 months', 91], ['1 year', 365], ['All', null]] as const;
 const SPACE = { left: 34, right: 10, top: 26, bottom: 26 };
 /** Room on the right for the kilometres. */
@@ -28,18 +28,18 @@ function nameWidth(name: string) {
   canvas.font = NAME_FONT;
   return Math.min(LONGEST_NAME, Math.ceil(canvas.measureText(name).width) + 2);
 }
-const kmText = (km: number) => String(Number(km.toFixed(1)));
+const kmText = (km: number) => String(Number(km.toFixed(km < 100 ? 1 : 0)));
 const monthAndYear = (day: number) => new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(dateOf(day)));
 
-/** Runs as dots by date and score, with races as vertical lines. `weeks` are those in view, and `most` their longest distance. */
-function Graph({ points, weeks, most, races, view, limits, showTrend, picked, summary, onView, onPick }: {
-  points: Scored[]; weeks: WeekKm[]; most: number; races: Race[]; view: View; limits: View; showTrend: boolean; picked: Picked | null; summary: string;
-  onView: (change: (view: View) => View) => void; onPick: (picked: Picked | null, sure: boolean) => void;
+/** Runs as dots by date and score, with races as vertical lines. `blocks` are the weeks or months in view, and `most` their longest distance. */
+function Graph({ points, blocks, most, races, view, limits, showTrend, picked, summary, onView, onPick, onWidth }: {
+  points: Scored[]; blocks: Distance[]; most: number; races: Race[]; view: View; limits: View; showTrend: boolean; picked: Picked | null; summary: string;
+  onView: (change: (view: View) => View) => void; onPick: (picked: Picked | null, sure: boolean) => void; onWidth: (width: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
-    const measure = () => setSize({ width: box.current!.clientWidth, height: box.current!.clientHeight });
+    const measure = () => { setSize({ width: box.current!.clientWidth, height: box.current!.clientHeight }); onWidth(box.current!.clientWidth); };
     const watch = new ResizeObserver(measure);
     watch.observe(box.current!);
     measure();
@@ -140,7 +140,7 @@ function Graph({ points, weeks, most, races, view, limits, showTrend, picked, su
   // One path for all dots stays fast with thousands of them.
   const dotPath = dots.map((d) => `M${at(d.x)} ${at(d.y)}h0`).join('');
   const dot = dots.length > 400 ? 5 : 8;
-  const weekPath = most ? weeks.map((w, i) => `${i ? 'L' : 'M'}${at(x(w.day))} ${at(kmY(w.km))}H${at(x(w.day + 7))}`).join('') : '';
+  const distancePath = most ? blocks.map((b, i) => `${i ? 'L' : 'M'}${at(x(b.day))} ${at(kmY(b.km))}H${at(x(b.end))}`).join('') : '';
   return (
     <div ref={box} className="graph" tabIndex={0} role="group" aria-label={`Performance graph. ${summary}. Arrow keys move it, plus and minus zoom.`}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={(e) => fingers.current.delete(e.pointerId)} onPointerLeave={() => onPick(null, false)} onKeyDown={key}>
@@ -150,14 +150,14 @@ function Graph({ points, weeks, most, races, view, limits, showTrend, picked, su
           {axis?.marks.map((m) => (
             <g key={m}><line className="hair" x2={width} y1={y(m)} y2={y(m)} /><text x={-8} y={y(m)} dy=".35em" textAnchor="end">{m}</text></g>
           ))}
-          {most > 0 && <text className="week-unit" x={width + 8} y={-14}>km</text>}
-          {most > 0 && weekAxis(most).map((km) => <text key={km} className="week-mark" x={width + 8} y={kmY(km)} dy=".35em">{kmText(km)}</text>)}
+          {most > 0 && <text x={width + 8} y={-14}>km</text>}
+          {most > 0 && distanceAxis(most).map((km) => <text key={km} className="km-mark" x={width + 8} y={kmY(km)} dy=".35em">{kmText(km)}</text>)}
           {marks.map((m) => (
             <g key={m.day}><line className="hair" x1={x(m.day)} x2={x(m.day)} y1={height} y2={height + 5} /><text x={x(m.day)} y={height + 20} textAnchor={x(m.day) < 16 ? 'start' : x(m.day) > width - 16 ? 'end' : 'middle'}>{m.label}</text></g>
           ))}
           <g clipPath="url(#plot)">
             {races.map((r, i) => <line key={r.id} className={`race-line ${r.primary ? 'primary' : ''} ${picked?.id === r.id ? 'on' : ''}`} x1={lines[i]} x2={lines[i]} y1={-6} y2={height} />)}
-            {weekPath && <path className="week-line" d={weekPath} strokeWidth={perDay * 7 < 12 ? 1 : 2} />}
+            {distancePath && <path className="distance-line" d={distancePath} strokeWidth={perDay * 30 < 12 ? 1 : 2} />}
             <path className="ring" d={dotPath} strokeWidth={dot + 3} />
             <path className="dots" d={dotPath} strokeWidth={dot} />
             {showTrend && ['casing', 'trend'].map((c) => pieces.map((p) => <path key={`${c}${p[0]!.day}`} className={c} d={p.length > 1 ? `M${p.map((q) => `${at(x(q.day))} ${at(y(q.score))}`).join('L')}` : `M${at(x(p[0]!.day))} ${at(y(p[0]!.score))}h0`} />))}
@@ -177,7 +177,8 @@ export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImp
   const { races, settings } = state.plan as Plan;
   const [range, setRange] = useState<{ days: number | null } | View>({ days: 365 });
   const [showTrend, setShowTrend] = useState(() => localStorage.getItem(TREND) !== 'off');
-  const [showWeekly, setShowWeekly] = useState(() => localStorage.getItem(WEEKLY) !== 'off');
+  const [showDistance, setShowDistance] = useState(() => localStorage.getItem(DISTANCE) !== 'off');
+  const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [hover, setHover] = useState<Picked | null>(null);
   useEffect(checkRuns, []);
@@ -193,14 +194,16 @@ export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImp
   const change = (act: (view: View) => View) => setRange((r) => act(show(r)));
 
   // Every run counts here, also those without a score.
-  const allWeeks = useMemo(() => weeklyKm(runs, today), [runs, today]);
-  const weeks = showWeekly ? weeksIn(allWeeks, view) : [];
-  const most = Math.max(0, ...weeks.map((w) => w.km));
+  const all = useMemo(() => ({ week: distances(runs, 'week', today), month: distances(runs, 'month', today) }), [runs, today]);
+  // Always with room for the kilometres, so that turning them on or off never changes the choice.
+  const period = periodFor(view, Math.max(1, width - SPACE.left - KM_SPACE));
+  const blocks = showDistance ? distancesIn(all[period], view) : [];
+  const most = Math.max(0, ...blocks.map((b) => b.km));
 
   const visible = (day: number) => day >= view.from && day <= view.to;
   const shown = points.filter((p) => visible(p.day));
   const count = races.filter((r) => visible(dayOf(r.date) + 0.5)).length;
-  const summary = [`${monthAndYear(view.from)} – ${monthAndYear(view.to)}`, runCount(shown.length).replace('No runs', 'No scored runs'), count && `${count} race${count === 1 ? '' : 's'}`, most > 0 && `up to ${kmText(most)}\u00a0km a week`].filter(Boolean).join(' · ');
+  const summary = [`${monthAndYear(view.from)} – ${monthAndYear(view.to)}`, runCount(shown.length).replace('No runs', 'No scored runs'), count && `${count} race${count === 1 ? '' : 's'}`, most > 0 && `up to ${kmText(most)}\u00a0km a ${period}`].filter(Boolean).join(' · ');
 
   const look = hover ?? picked;
   const race = look?.kind === 'race' ? races.find((r) => r.id === look.id) : undefined;
@@ -215,7 +218,7 @@ export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImp
   };
   const toggle = (key: string, set: (on: boolean) => void) => (on: boolean) => { localStorage.setItem(key, on ? 'on' : 'off'); set(on); };
   const half = (view.to - view.from) / 2;
-  const all = view.from <= limits.from && view.to >= limits.to;
+  const everything = view.from <= limits.from && view.to >= limits.to;
 
   const ready = settings.restingHeartRate && settings.maxHeartRate;
   return (
@@ -235,16 +238,16 @@ export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImp
             <span className="nav">
               <IconButton icon="prev" label="Earlier" disabled={view.from <= limits.from} onClick={() => change((v) => pan(v, limits, -half))} />
               <IconButton icon="next" label="Later" disabled={view.to >= limits.to} onClick={() => change((v) => pan(v, limits, half))} />
-              <IconButton icon="zoomOut" label="Zoom out" disabled={all} onClick={() => change((v) => zoom(v, limits, 2))} />
+              <IconButton icon="zoomOut" label="Zoom out" disabled={everything} onClick={() => change((v) => zoom(v, limits, 2))} />
               <IconButton icon="zoomIn" label="Zoom in" disabled={half <= 7.001} onClick={() => change((v) => zoom(v, limits, 0.5))} />
             </span>
           </div>
           <label className="check"><input type="checkbox" checked={showTrend} onChange={(e) => toggle(TREND, setShowTrend)(e.target.checked)} /><i className="line-key" aria-hidden="true" />6-week trend</label>
-          <label className="check"><input type="checkbox" checked={showWeekly} onChange={(e) => toggle(WEEKLY, setShowWeekly)(e.target.checked)} /><i className="line-key weekly" aria-hidden="true" />Weekly distance</label>
+          <label className="check"><input type="checkbox" checked={showDistance} onChange={(e) => toggle(DISTANCE, setShowDistance)(e.target.checked)} /><i className="line-key distance" aria-hidden="true" />{period === 'week' ? 'Weekly' : 'Monthly'} distance</label>
           <p className="sum" aria-live="polite">{summary}</p>
-          <Graph points={points} weeks={weeks} most={most} races={races} view={view} limits={limits} showTrend={showTrend} summary={summary}
+          <Graph points={points} blocks={blocks} most={most} races={races} view={view} limits={limits} showTrend={showTrend} summary={summary}
             picked={race ? { kind: 'race', id: race.id } : run ? { kind: 'run', id: run.run.id } : null}
-            onView={change} onPick={(p, sure) => { if (sure) { setPicked(p); setHover(null); } else if (p?.id !== hover?.id) setHover(p); }} />
+            onView={change} onWidth={setWidth} onPick={(p, sure) => { if (sure) { setPicked(p); setHover(null); } else if (p?.id !== hover?.id) setHover(p); }} />
           <section className="about" aria-label="Selected">
             {race && <><h2><Icon name="flag" /> <bdi>{race.name}</bdi></h2><p className="sum">{race.primary ? 'Primary race · ' : ''}{raceDetails(race, today)}</p></>}
             {run && <><h2><bdi>{run.run.name || 'Run'}</bdi></h2><p className="sum">{raceDate(run.run.date)}</p><p><RunFacts run={run.run} settings={settings} /></p></>}

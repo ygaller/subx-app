@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseLabels, clampView, dateMarks, dayOf, limitsOf, nearest, pan, scoreAxis, startView, trend, weekAxis, weeklyKm, zoom } from '../src/shared/timeline.ts';
+import { chooseLabels, clampView, dateMarks, dayOf, distanceAxis, distances, limitsOf, nearest, pan, periodFor, scoreAxis, startView, trend, zoom } from '../src/shared/timeline.ts';
 
 const d = (date: string) => dayOf(date);
 const limits = { from: d('2024-01-01'), to: d('2027-01-01') };
@@ -107,20 +107,32 @@ it('finds the closest thing to a tap', () => {
   expect(nearest([], [], 1, 1)).toBeNull();
 });
 
-describe('weekly distance', () => {
+describe('distance', () => {
   const ran = (date: string, km: number) => ({ date, meters: km * 1000 });
   it('adds up weeks from Sunday to Saturday, with the empty ones between', () => {
     // 2026-12-06 is a Sunday.
-    expect(weeklyKm([ran('2026-12-05', 5), ran('2026-12-06', 10), ran('2026-12-12', 7.5), ran('2026-12-20', 3)], '2026-12-29')).toEqual([
-      { day: dayOf('2026-11-29'), km: 5 }, { day: dayOf('2026-12-06'), km: 17.5 }, { day: dayOf('2026-12-13'), km: 0 },
-      { day: dayOf('2026-12-20'), km: 3 }, { day: dayOf('2026-12-27'), km: 0 },
+    const week = (date: string, km: number) => ({ day: dayOf(date), end: dayOf(date) + 7, km });
+    expect(distances([ran('2026-12-05', 5), ran('2026-12-06', 10), ran('2026-12-12', 7.5), ran('2026-12-20', 3)], 'week', '2026-12-29')).toEqual([
+      week('2026-11-29', 5), week('2026-12-06', 17.5), week('2026-12-13', 0), week('2026-12-20', 3), week('2026-12-27', 0),
     ]);
-    expect(weeklyKm([], '2026-12-29')).toEqual([]);
+    expect(distances([], 'week', '2026-12-29')).toEqual([]);
+  });
+  it('adds up calendar months, across a year’s end', () => {
+    expect(distances([ran('2025-11-30', 5), ran('2025-12-01', 10), ran('2025-12-31', 7.5), ran('2026-02-28', 3)], 'month', '2026-02-10')).toEqual([
+      { day: dayOf('2025-11-01'), end: dayOf('2025-12-01'), km: 5 }, { day: dayOf('2025-12-01'), end: dayOf('2026-01-01'), km: 17.5 },
+      { day: dayOf('2026-01-01'), end: dayOf('2026-02-01'), km: 0 }, { day: dayOf('2026-02-01'), end: dayOf('2026-03-01'), km: 3 },
+    ]);
+  });
+  it('changes to months when weeks get narrow', () => {
+    const [phone, computer] = [310, 900];
+    expect([91, 200, 365].map((to) => periodFor({ from: 0, to }, phone))).toEqual(['week', 'week', 'month']);
+    expect([91, 365, 730].map((to) => periodFor({ from: 0, to }, computer))).toEqual(['week', 'week', 'month']);
   });
   it('ends the axis at the most kilometres, without crowding it', () => {
-    expect(weekAxis(62.4)).toEqual([0, 20, 40, 62.4]);
-    expect(weekAxis(41)).toEqual([0, 10, 20, 30, 41]);
-    expect(weekAxis(3)).toEqual([0, 1, 2, 3]);
-    expect(weekAxis(0.4)).toEqual([0, 0.4]);
+    expect(distanceAxis(62.4)).toEqual([0, 20, 40, 62.4]);
+    expect(distanceAxis(41)).toEqual([0, 10, 20, 30, 41]);
+    expect(distanceAxis(3)).toEqual([0, 1, 2, 3]);
+    expect(distanceAxis(312)).toEqual([0, 100, 200, 312]);
+    expect(distanceAxis(0.4)).toEqual([0, 0.4]);
   });
 });
