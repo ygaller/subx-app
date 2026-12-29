@@ -336,6 +336,47 @@ test('zooming out changes the distance from weeks to months, and back', async ({
   await expect(box('Weekly distance')).not.toBeChecked();
 });
 
+test('point at a week or month to see its exact distance', async ({ page, isMobile }) => {
+  await savedRuns(page);
+  await show(page, { data: raced, path: '/#performance' });
+  await page.getByRole('button', { name: '3 months' }).click();
+  const graph = page.locator('.graph');
+  const [tip, line] = [page.locator('.distance-tip'), page.locator('.distance-line.on')];
+  await expect(tip).toHaveCount(0);
+  const at = async (share: number) => {
+    const { width, height } = (await graph.boundingBox())!;
+    const position = { x: 34 + (width - 74) * share, y: height * 0.6 };
+    if (isMobile) await graph.tap({ position }); else await graph.hover({ position });
+  };
+  // The view ends three days after today, a Saturday. This is a day of its week.
+  await at(1 - 5 / 91);
+  await expect(tip).toContainText('23.43 km');
+  await expect(tip).toContainText(/20\s?–\s?26 Dec 2026/);
+  await expect(line).toHaveCount(1);
+  await picture(page, 'performance-week-pointed');
+  for (const share of [0.01, 0.5, 0.99]) {
+    await at(share);
+    if (share === 0.99) { await expect(tip).toHaveCount(0); continue; }
+    const [g, t] = [(await graph.boundingBox())!, (await tip.boundingBox())!];
+    expect(t.x).toBeGreaterThanOrEqual(g.x);
+    expect(t.x + t.width).toBeLessThanOrEqual(g.x + g.width);
+    expect(t.y).toBeGreaterThanOrEqual(g.y);
+    expect(t.y + t.height).toBeLessThanOrEqual(g.y + g.height);
+  }
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await at(0.5);
+  await expect(tip).toHaveText(/^[\d.]+ km [A-Z][a-z]+ \d{4}$/);
+  await picture(page, 'performance-month-pointed');
+  await page.getByRole('checkbox', { name: 'Monthly distance' }).uncheck();
+  await expect(tip).toHaveCount(0);
+  if (isMobile) return;
+  await page.getByRole('checkbox', { name: 'Monthly distance' }).check();
+  await at(0.5);
+  await expect(tip).toHaveCount(1);
+  await page.mouse.move(5, 5);
+  await expect(tip).toHaveCount(0);
+});
+
 test('mouse: wheel, drag and hover', async ({ page, isMobile }) => {
   test.skip(isMobile, 'needs a mouse');
   await savedRuns(page);

@@ -1,9 +1,9 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Plan, Race } from '../shared/api.ts';
-import { raceDate } from '../shared/format.ts';
+import { formatDistance, raceDate } from '../shared/format.ts';
 import { performance } from '../shared/performance.ts';
 import { type PlacedRun, runCount } from '../shared/runs.ts';
-import { chooseLabels, clampView, dateMarks, dateOf, dayOf, type Distance, distanceAxis, distances, distancesIn, limitsOf, nearest, pan, periodFor, scoreAxis, startView, trend, type View, zoom } from '../shared/timeline.ts';
+import { chooseLabels, clampView, dateMarks, dateOf, dayOf, type Distance, distanceAxis, distances, distancesIn, limitsOf, nearest, pan, type Period, periodFor, periodText, scoreAxis, startView, trend, type View, zoom } from '../shared/timeline.ts';
 import { Icon, IconButton } from './parts.tsx';
 import { raceDetails } from './Races.tsx';
 import { RunFacts, RunLoader } from './Runs.tsx';
@@ -31,9 +31,19 @@ function nameWidth(name: string) {
 const kmText = (km: number) => String(Number(km.toFixed(km < 100 ? 1 : 0)));
 const monthAndYear = (day: number) => new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(dateOf(day)));
 
+/** Above the line of its week or month, or below where there's no room. */
+function DistanceTip({ block, period, middle, y, width }: { block: Distance; period: Period; middle: number; y: number; width: number }) {
+  const tip = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => setSize({ width: tip.current!.offsetWidth, height: tip.current!.offsetHeight }), [block.day, block.end, block.km]);
+  const left = Math.max(0, Math.min(middle - size.width / 2, width - size.width));
+  const above = y - size.height - 10;
+  return <div ref={tip} className="distance-tip" style={{ left, top: above < 0 ? y + 10 : above }}><b>{block.km ? formatDistance(block.km * 1000) : '0 km'}</b> {periodText(block, period)}</div>;
+}
+
 /** Runs as dots by date and score, with races as vertical lines. `blocks` are the weeks or months in view, and `most` their longest distance. */
-function Graph({ points, blocks, most, races, view, limits, showTrend, picked, summary, onView, onPick, onWidth }: {
-  points: Scored[]; blocks: Distance[]; most: number; races: Race[]; view: View; limits: View; showTrend: boolean; picked: Picked | null; summary: string;
+function Graph({ points, blocks, period, most, races, view, limits, showTrend, picked, summary, onView, onPick, onWidth }: {
+  points: Scored[]; blocks: Distance[]; period: Period; most: number; races: Race[]; view: View; limits: View; showTrend: boolean; picked: Picked | null; summary: string;
   onView: (change: (view: View) => View) => void; onPick: (picked: Picked | null, sure: boolean) => void; onWidth: (width: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -68,6 +78,16 @@ function Graph({ points, blocks, most, races, view, limits, showTrend, picked, s
   const marks = dateMarks(view, Math.max(2, Math.floor(width / 60)));
   const chosen = picked?.kind === 'run' ? shown.findIndex((p) => p.run.id === picked.id) : -1;
 
+  // The week or month under the mouse, or tapped. A day, so that it stays right when weeks become months.
+  const [pointed, setPointed] = useState<number | null>(null);
+  const blockAt = (day: number | null) => (most && day !== null ? blocks.find((b) => day >= b.day && day < b.end) : undefined);
+  const block = blockAt(pointed);
+  const point = (e: PointerEvent) => {
+    const at = place(e).x;
+    const day = at < 0 || at > width ? null : view.from + at / perDay;
+    setPointed((old) => (blockAt(old) === blockAt(day) ? old : day));
+  };
+
   // One finger or the mouse moves, two fingers zoom. Up and down still scrolls the page.
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(false);
@@ -88,7 +108,7 @@ function Graph({ points, blocks, most, races, view, limits, showTrend, picked, s
   };
   const move = (e: PointerEvent) => {
     const before = fingers.current.get(e.pointerId);
-    if (!before) { if (e.pointerType === 'mouse') onPick(under(e), false); return; }
+    if (!before) { if (e.pointerType === 'mouse') { point(e); onPick(under(e), false); } return; }
     const now = place(e);
     if (!moved.current && Math.abs(now.x - before.x) < DRAG) return;
     moved.current = true;
@@ -104,7 +124,7 @@ function Graph({ points, blocks, most, races, view, limits, showTrend, picked, s
     });
   };
   const up = (e: PointerEvent) => {
-    if (fingers.current.delete(e.pointerId) && !moved.current) onPick(under(e), true);
+    if (fingers.current.delete(e.pointerId) && !moved.current) { point(e); onPick(under(e), true); }
   };
 
   const wheel = useRef<(e: WheelEvent) => void>(() => {});
@@ -143,7 +163,7 @@ function Graph({ points, blocks, most, races, view, limits, showTrend, picked, s
   const distancePath = most ? blocks.map((b, i) => `${i ? 'L' : 'M'}${at(x(b.day))} ${at(kmY(b.km))}H${at(x(b.end))}`).join('') : '';
   return (
     <div ref={box} className="graph" tabIndex={0} role="group" aria-label={`Performance graph. ${summary}. Arrow keys move it, plus and minus zoom.`}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={(e) => fingers.current.delete(e.pointerId)} onPointerLeave={() => onPick(null, false)} onKeyDown={key}>
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={(e) => fingers.current.delete(e.pointerId)} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPointed(null); onPick(null, false); }} onKeyDown={key}>
       <svg width={size.width} height={size.height} aria-hidden="true">
         <clipPath id="plot"><rect x={-4} y={-6} width={width + 8} height={height + 12} /></clipPath>
         <g transform={`translate(${SPACE.left} ${SPACE.top})`}>
@@ -158,6 +178,7 @@ function Graph({ points, blocks, most, races, view, limits, showTrend, picked, s
           <g clipPath="url(#plot)">
             {races.map((r, i) => <line key={r.id} className={`race-line ${r.primary ? 'primary' : ''} ${picked?.id === r.id ? 'on' : ''}`} x1={lines[i]} x2={lines[i]} y1={-6} y2={height} />)}
             {distancePath && <path className="distance-line" d={distancePath} strokeWidth={perDay * 30 < 12 ? 1 : 2} />}
+            {block && <path className="distance-line on" d={`M${at(x(block.day))} ${at(kmY(block.km))}H${at(x(block.end))}`} strokeWidth={6} />}
             <path className="ring" d={dotPath} strokeWidth={dot + 3} />
             <path className="dots" d={dotPath} strokeWidth={dot} />
             {showTrend && ['casing', 'trend'].map((c) => pieces.map((p) => <path key={`${c}${p[0]!.day}`} className={c} d={p.length > 1 ? `M${p.map((q) => `${at(x(q.day))} ${at(y(q.score))}`).join('L')}` : `M${at(x(p[0]!.day))} ${at(y(p[0]!.score))}h0`} />))}
@@ -166,6 +187,7 @@ function Graph({ points, blocks, most, races, view, limits, showTrend, picked, s
         </g>
       </svg>
       {races.map((r, i) => names[i] != null && <bdi key={r.id} className={`race-name ${r.primary ? 'primary' : ''}`} style={{ left: SPACE.left + names[i]!, width: widths[i] }}>{r.name}</bdi>)}
+      {block && <DistanceTip block={block} period={period} middle={SPACE.left + (Math.max(0, x(block.day)) + Math.min(width, x(block.end))) / 2} y={SPACE.top + kmY(block.km)} width={size.width} />}
       {!shown.length && <p className="empty">No scored runs in this period</p>}
     </div>
   );
@@ -245,7 +267,7 @@ export function Performance({ state, runs, today, onBack, onWeek, onHeart, onImp
           <label className="check"><input type="checkbox" checked={showTrend} onChange={(e) => toggle(TREND, setShowTrend)(e.target.checked)} /><i className="line-key" aria-hidden="true" />6-week trend</label>
           <label className="check"><input type="checkbox" checked={showDistance} onChange={(e) => toggle(DISTANCE, setShowDistance)(e.target.checked)} /><i className="line-key distance" aria-hidden="true" />{period === 'week' ? 'Weekly' : 'Monthly'} distance</label>
           <p className="sum" aria-live="polite">{summary}</p>
-          <Graph points={points} blocks={blocks} most={most} races={races} view={view} limits={limits} showTrend={showTrend} summary={summary}
+          <Graph points={points} blocks={blocks} period={period} most={most} races={races} view={view} limits={limits} showTrend={showTrend} summary={summary}
             picked={race ? { kind: 'race', id: race.id } : run ? { kind: 'run', id: run.run.id } : null}
             onView={change} onWidth={setWidth} onPick={(p, sure) => { if (sure) { setPicked(p); setHover(null); } else if (p?.id !== hover?.id) setHover(p); }} />
           <section className="about" aria-label="Selected">
