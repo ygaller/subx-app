@@ -1,4 +1,4 @@
-import { addDays, addMonths } from './dates.ts';
+import { addDays, addMonths, weekStart } from './dates.ts';
 
 /** Dates are counted in days since 1970, so that a graph can lie between two of them. */
 export interface View { from: number; to: number }
@@ -96,6 +96,33 @@ export function trend(points: Point[]): Point[][] {
     piece.push({ day, score });
   });
   return pieces;
+}
+
+export interface WeekKm { day: number; km: number }
+const WEEK = 7;
+
+/** The distance of each week from the first run's to this one, by its Sunday. Runs are oldest first. */
+export function weeklyKm(runs: { date: string; meters: number }[], today: string): WeekKm[] {
+  if (!runs.length) return [];
+  const sunday = (date: string) => dayOf(weekStart(date, 0));
+  const first = sunday(runs[0]!.date);
+  const last = Math.max(sunday(runs.at(-1)!.date), sunday(today));
+  const meters = Array.from({ length: (last - first) / WEEK + 1 }, () => 0);
+  for (const r of runs) meters[Math.floor((dayOf(r.date) - first) / WEEK)]! += r.meters;
+  return meters.map((m, i) => ({ day: first + i * WEEK, km: m / 1000 }));
+}
+
+/** Weeks that are at least partly in view. */
+export const weeksIn = (weeks: WeekKm[], view: View) => weeks.filter((w) => w.day < view.to && w.day + WEEK > view.from);
+
+/** From zero to exactly `most`, with round numbers between them. */
+export function weekAxis(most: number): number[] {
+  for (const step of [1, 2, 5, 10, 20, 50, 100]) {
+    const marks = [0];
+    while (marks.at(-1)! + step <= most - step / 2) marks.push(marks.at(-1)! + step);
+    if (marks.length <= 4) return [...marks, most];
+  }
+  return [0, most];
 }
 
 const GAP = 6;

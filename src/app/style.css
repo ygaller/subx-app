@@ -277,9 +277,10 @@ dialog .nav{gap:.5rem;margin-top:1.25rem;flex-wrap:wrap}
 .performance .none .btn{margin-top:1rem}
 .controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1rem}
 .controls .nav{margin-inline-start:-.75rem}
-.performance .check{display:inline-flex;align-items:center;gap:.5rem;min-height:44px}
+.performance .check{margin-inline-end:1.25rem;display:inline-flex;align-items:center;gap:.5rem;min-height:44px}
 .performance .check input{width:24px;height:24px;accent-color:var(--action)}
 .line-key{width:20px;height:3px;border-radius:2px;background:var(--ink)}
+.line-key.weekly{background:var(--hard)}
 .graph{position:relative;height:clamp(280px,48vh,460px);margin:.5rem 0 1rem;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab;overflow:hidden}
 .graph:active{cursor:grabbing}
 .graph svg{display:block}
@@ -288,6 +289,7 @@ dialog .nav{gap:.5rem;margin-top:1.25rem;flex-wrap:wrap}
 .graph path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .ring{stroke:var(--ground)}
 .dots{stroke:var(--run)}
+.graph .week-line{stroke:var(--hard);stroke-linejoin:miter;stroke-linecap:butt}
 .casing{stroke:var(--ground);stroke-width:6}
 .trend{stroke:var(--ink);stroke-width:2.5}
 .chosen{fill:none;stroke:var(--ink);stroke-width:2}
