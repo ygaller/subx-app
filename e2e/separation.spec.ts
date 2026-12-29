@@ -209,7 +209,9 @@ test('runs go only to their runner, and the server keeps nothing about them', as
   const { path } = (await (await a.call('POST', '/api/calendar', {})).json()) as { path: string };
   const { dump } = (await (await request.get(`/test/dump?calendar=${path.slice(10, -4)}`)).json()) as { dump: string };
   const kept = dump + (await (await request.get('/test/directory')).text()) + JSON.stringify(await a.plan()) + (await (await request.get(path)).text());
-  for (const part of ['RUNNING', 'WALKING', '7654', '2345', '12.345678']) expect(kept).not.toContain(part);
+  for (const part of ['RUNNING', 'WALKING', '12.345678']) expect(kept).not.toContain(part);
+  // Whole numbers only, because random keys and hashes can have these digits inside.
+  for (const number of [/\b7654\b/, /\b2345\b/]) expect(kept).not.toMatch(number);
 });
 
 test('races are private, and deleted with the rest', async ({ request }) => {
